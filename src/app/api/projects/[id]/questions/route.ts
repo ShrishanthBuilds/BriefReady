@@ -43,9 +43,15 @@ export async function GET(
     });
   }
 
-  // Freelancer gets filtered round questions + full internal list with answers & skipped state
+  // Freelancer gets filtered round questions + active/custom internal list with answers & skipped state
   const allQuestions = await prisma.clarificationQuestion.findMany({
-    where: { projectId: project.id },
+    where: {
+      projectId: project.id,
+      OR: [
+        { isCustomFreelancer: true },
+        { analysis: { status: { in: ["ACTIVE", "PENDING_REVIEW"] } } },
+      ],
+    },
     orderBy: [{ essential: "desc" }, { priority: "asc" }, { createdAt: "asc" }],
     include: {
       answers: {

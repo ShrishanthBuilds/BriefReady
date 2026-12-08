@@ -283,6 +283,18 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
             >
               Reject
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                await fetch(`/api/projects/${project.id}/analyze`, {
+                  method: "DELETE",
+                });
+                router.refresh();
+              }}
+            >
+              Cancel Hold
+            </Button>
           </div>
         </div>
       )}

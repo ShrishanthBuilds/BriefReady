@@ -29,7 +29,13 @@ export async function GET(
         },
       },
       requirements: {
-        where: { isDeleted: false },
+        where: {
+          isDeleted: false,
+          OR: [
+            { analysisId: null },
+            { analysis: { status: { in: ["ACTIVE", "PENDING_REVIEW"] } } },
+          ],
+        },
         orderBy: { createdAt: "asc" },
         include: {
           evidences: {

@@ -397,16 +397,38 @@ export default function ClientSessionPage() {
             {previousAnswers.map((a) => (
               <div
                 key={a.answerId}
-                className="rounded-md border border-stone-200 bg-stone-50 p-3 text-sm"
+                className="flex flex-col gap-2 rounded-md border border-stone-200 bg-stone-50 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
-                <p className="font-medium text-stone-800">{a.questionText}</p>
-                <p className="mt-1 text-stone-700">
-                  {a.answerType === "text"
-                    ? `${a.text}${a.budgetCurrency ? ` (${a.budgetCurrency})` : ""}`
-                    : a.answerType === "not_sure"
-                      ? "Not sure"
-                      : "You decide"}
-                </p>
+                <div>
+                  <p className="font-medium text-stone-800">{a.questionText}</p>
+                  <p className="mt-1 text-stone-700">
+                    {a.answerType === "text"
+                      ? `${a.text}${a.budgetCurrency ? ` (${a.budgetCurrency})` : ""}`
+                      : a.answerType === "not_sure"
+                        ? "Not sure"
+                        : "You decide"}
+                  </p>
+                </div>
+                {linkState === "OPEN" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await fetch("/api/client/withdraw", {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                          "x-client-csrf": getClientCsrf(),
+                        },
+                        body: JSON.stringify({ answerId: a.answerId }),
+                      });
+                      await loadSession();
+                    }}
+                  >
+                    Withdraw my answer
+                  </Button>
+                )}
               </div>
             ))}
           </CardContent>

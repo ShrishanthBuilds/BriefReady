@@ -52,6 +52,32 @@ export default function LoginPage() {
     }
   };
 
+  const handleQuickLogin = async (role: "FREELANCER" | "CLIENT") => {
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/demo-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Quick login failed.");
+        return;
+      }
+      if (data.csrfToken) {
+        window.localStorage.setItem("briefready_csrf", data.csrfToken);
+      }
+      router.push(role === "CLIENT" ? "/projects/new" : "/dashboard");
+      router.refresh();
+    } catch {
+      setError("Quick login failed.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:px-6 lg:px-8">
       <Link href="/" className="flex items-center gap-2 mb-8" aria-label="BriefReady home">
@@ -138,6 +164,35 @@ export default function LoginPage() {
               Continue with Google
             </Button>
           </a>
+
+          <div className="rounded-md border border-stone-200 bg-stone-50 p-3 space-y-2">
+            <p className="text-xs font-medium text-stone-600 text-center">
+              Quick Demo Login
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSubmitting}
+                onClick={() => handleQuickLogin("FREELANCER")}
+              >
+                Demo Freelancer
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSubmitting}
+                onClick={() => handleQuickLogin("CLIENT")}
+              >
+                Demo Client
+              </Button>
+            </div>
+            <p className="text-[11px] text-stone-500 text-center">
+              demo.freelancer@briefready.local / demo.client@briefready.local (DemoPass123!)
+            </p>
+          </div>
 
           <div className="space-y-3 text-center text-sm">
             <Link href="/reset-password" className="text-stone-600 hover:text-stone-900 underline">

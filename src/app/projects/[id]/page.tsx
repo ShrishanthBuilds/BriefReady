@@ -33,7 +33,13 @@ export default async function ProjectDetailPage({
         },
       },
       requirements: {
-        where: { isDeleted: false },
+        where: {
+          isDeleted: false,
+          OR: [
+            { analysisId: null },
+            { analysis: { status: { in: ["ACTIVE", "PENDING_REVIEW"] } } },
+          ],
+        },
         orderBy: { createdAt: "asc" },
         include: {
           evidences: {
