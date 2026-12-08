@@ -226,6 +226,9 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Link href={`/projects/${project.id}/brief`}>
+            <Button variant="outline">Brief Editor &amp; Confirm</Button>
+          </Link>
           <Button onClick={handleAnalyze} disabled={analyzing}>
             {analyzing
               ? "Analyzing..."
