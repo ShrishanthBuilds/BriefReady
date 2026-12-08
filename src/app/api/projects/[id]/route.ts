@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getRequestAuth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getOwnedProject } from "@/lib/ownership";
 
 export async function GET(
   _request: Request,
@@ -13,10 +12,64 @@ export async function GET(
   }
 
   const { id } = await context.params;
-  const project = await getOwnedProject(prisma, auth.user.id, id);
+
+  const project = await prisma.project.findFirst({
+    where: {
+      id,
+      OR: [{ ownerId: auth.user.id }, { clientId: auth.user.id }],
+    },
+    include: {
+      owner: { select: { id: true, name: true, email: true } },
+      client: { select: { id: true, name: true, email: true } },
+      originalRequest: true,
+      analyses: {
+        orderBy: { version: "desc" },
+        include: {
+          vagueTerms: { orderBy: { createdAt: "asc" } },
+        },
+      },
+      requirements: {
+        where: { isDeleted: false },
+        orderBy: { createdAt: "asc" },
+        include: {
+          evidences: {
+            include: { withdrawal: true },
+          },
+        },
+      },
+      deliverables: {
+        where: { isDeleted: false },
+        orderBy: { sortOrder: "asc" },
+      },
+      questions: {
+        orderBy: [{ essential: "desc" }, { priority: "asc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+
   if (!project) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
-  return NextResponse.json({ project });
+  // If the requester is the client (not the freelancer owner), strip all internal analysis/notes
+  if (project.ownerId !== auth.user.id && project.clientId === auth.user.id) {
+    return NextResponse.json({
+      viewerRole: "CLIENT",
+      project: {
+        id: project.id,
+        title: project.title,
+        category: project.category,
+        status: project.status,
+        freelancerName: project.owner.name || project.owner.email,
+        originalRequest: project.originalRequest,
+        clientMobileShared: project.clientMobileShared,
+        createdAt: project.createdAt,
+      },
+    });
+  }
+
+  return NextResponse.json({
+    viewerRole: "FREELANCER",
+    project,
+  });
 }

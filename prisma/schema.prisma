@@ -7,6 +7,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserRole {
+  FREELANCER
+  CLIENT
+}
+
 enum ProjectStatus {
   DRAFT
   AWAITING_CLIENT_CLARIFICATION
@@ -116,12 +121,15 @@ model User {
   email        String   @unique
   passwordHash String
   name         String?
+  role         UserRole @default(FREELANCER)
+  googleId     String?  @unique
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   sessions           UserSession[]
   passwordResets     PasswordResetToken[]
   projects           Project[]
+  clientProjects     Project[]           @relation("ProjectClient")
   notifications      Notification[]
   briefConfirmations BriefConfirmation[]
 }
@@ -157,6 +165,9 @@ model PasswordResetToken {
 model Project {
   id                      String        @id @default(cuid())
   ownerId                 String
+  clientId                String?
+  clientMobileShared      Boolean       @default(false)
+  clientMobileNumber      String?
   title                   String?
   category                String?
   status                  ProjectStatus @default(DRAFT)
@@ -179,6 +190,7 @@ model Project {
   updatedAt               DateTime      @updatedAt
 
   owner              User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  client             User?                   @relation("ProjectClient", fields: [clientId], references: [id], onDelete: SetNull)
   originalRequest    OriginalRequest?
   analyses           Analysis[]
   requirements       Requirement[]
@@ -194,6 +206,7 @@ model Project {
   ratingHistory      RatingHistory[]
 
   @@index([ownerId])
+  @@index([clientId])
   @@index([status])
 }
 

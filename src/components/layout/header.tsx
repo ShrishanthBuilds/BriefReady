@@ -36,7 +36,11 @@ export function Header() {
   }, [pathname]);
 
   const handleLogout = async () => {
-    const csrfToken = window.localStorage.getItem("briefready_csrf") || "";
+    const cookieMatch = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("briefready_csrf_cookie="));
+    const cookieCsrf = cookieMatch ? decodeURIComponent(cookieMatch.split("=")[1] || "") : "";
+    const csrfToken = window.localStorage.getItem("briefready_csrf") || cookieCsrf;
     await fetch("/api/auth/logout", {
       method: "POST",
       headers: {

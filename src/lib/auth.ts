@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import type { PrismaClient, User, UserSession } from "@prisma/client";
+import type { PrismaClient, User, UserRole, UserSession } from "@prisma/client";
 import { Clock, systemClock } from "./clock";
 import { config } from "./config";
 import {
@@ -89,7 +89,7 @@ export async function createUserSession(
 
 export async function registerUser(
   db: PrismaClient,
-  input: { email: string; password: string; name?: string },
+  input: { email: string; password: string; name?: string; role?: UserRole },
   clock: Clock = systemClock
 ) {
   const normalizedEmail = input.email.trim().toLowerCase();
@@ -106,6 +106,7 @@ export async function registerUser(
       email: normalizedEmail,
       passwordHash,
       name: input.name?.trim() || null,
+      role: input.role ?? "FREELANCER",
     },
   });
 
@@ -233,6 +234,52 @@ export async function requestPasswordReset(
     ok: true,
     message: "If an account exists for that email, a reset link has been issued.",
   };
+}
+
+export async function loginOrRegisterGoogleUser(
+  db: PrismaClient,
+  input: {
+    googleId: string;
+    email: string;
+    name?: string | null;
+    role: UserRole;
+  },
+  clock: Clock = systemClock
+) {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  let user = await db.user.findFirst({
+    where: {
+      OR: [{ googleId: input.googleId }, { email: normalizedEmail }],
+    },
+  });
+
+  if (!user) {
+    user = await db.user.create({
+      data: {
+        email: normalizedEmail,
+        googleId: input.googleId,
+        name: input.name?.trim() || null,
+        role: input.role,
+        passwordHash: hashPassword(generateToken(32)),
+      },
+    });
+  } else if (!user.googleId) {
+    user = await db.user.update({
+      where: { id: user.id },
+      data: {
+        googleId: input.googleId,
+        name: user.name || input.name?.trim() || null,
+      },
+    });
+  }
+
+  const { rawToken, rawCsrfToken, session } = await createUserSession(
+    db,
+    user.id,
+    clock
+  );
+
+  return { user, rawToken, rawCsrfToken, session };
 }
 
 export class AuthError extends Error {

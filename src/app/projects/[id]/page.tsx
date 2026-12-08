@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getRequestAuth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { ProjectWorkspace } from "@/components/projects/ProjectWorkspace";
 
 export default async function ProjectDetailPage({
   params,
@@ -17,9 +17,40 @@ export default async function ProjectDetailPage({
 
   const { id } = await params;
   const project = await prisma.project.findFirst({
-    where: { id, ownerId: auth.user.id },
+    where: {
+      id,
+      OR: [{ ownerId: auth.user.id }, { clientId: auth.user.id }],
+    },
     include: {
+      owner: { select: { id: true, name: true, email: true } },
+      client: { select: { id: true, name: true, email: true } },
       originalRequest: true,
+      analyses: {
+        orderBy: { version: "desc" },
+        include: {
+          vagueTerms: { orderBy: { createdAt: "asc" } },
+        },
+      },
+      requirements: {
+        where: { isDeleted: false },
+        orderBy: { createdAt: "asc" },
+        include: {
+          evidences: {
+            include: { withdrawal: true },
+          },
+        },
+      },
+      deliverables: {
+        where: { isDeleted: false },
+        orderBy: { sortOrder: "asc" },
+      },
+      questions: {
+        orderBy: [
+          { essential: "desc" },
+          { priority: "asc" },
+          { createdAt: "asc" },
+        ],
+      },
     },
   });
 
@@ -27,9 +58,10 @@ export default async function ProjectDetailPage({
     notFound();
   }
 
-  return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  // Client view: NEVER show internal AI analysis, vague terms, or freelancer notes
+  if (project.ownerId !== auth.user.id && project.clientId === auth.user.id) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
         <div>
           <Link
             href="/dashboard"
@@ -38,27 +70,99 @@ export default async function ProjectDetailPage({
             &larr; Back to Dashboard
           </Link>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-stone-900">
-            {project.title || "Untitled project"}
+            {project.title || "Your Project Request"}
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            {project.category || "Uncategorized"} · Status: {project.status}
+            Sent to {project.owner.name || project.owner.email} · Status:{" "}
+            {project.status}
           </p>
         </div>
-        <Button variant="outline" disabled>
-          AI Analysis (Stage 3)
-        </Button>
-      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Original Client Request</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <pre className="whitespace-pre-wrap break-words font-sans text-sm text-stone-800 bg-stone-50 border border-stone-200 rounded-md p-4">
-            {project.originalRequest?.content || "No request stored."}
-          </pre>
-        </CardContent>
-      </Card>
-    </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Your Submitted Request</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <pre className="whitespace-pre-wrap break-words font-sans text-sm text-stone-800 bg-stone-50 border border-stone-200 rounded-md p-4">
+              {project.originalRequest?.content || "No request stored."}
+            </pre>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Clarifying Questions</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-stone-600">
+            Your request has been received and analyzed. The interactive
+            technical comfort rating gate and tailored questions will be
+            available here in the next stage (Stage 4a).
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <ProjectWorkspace
+      project={{
+        id: project.id,
+        title: project.title,
+        category: project.category,
+        status: project.status,
+        clientMobileShared: project.clientMobileShared,
+        clientMobileNumber: project.clientMobileNumber,
+        publicSummaryDraft: project.publicSummaryDraft,
+        client: project.client,
+        originalRequest: project.originalRequest,
+        analyses: project.analyses.map((a) => ({
+          id: a.id,
+          version: a.version,
+          status: a.status,
+          isDemo: a.isDemo,
+          provider: a.provider,
+          model: a.model,
+          failureCategory: a.failureCategory,
+          summaryJson: a.summaryJson as { refinedSummary?: string } | null,
+          vagueTerms: a.vagueTerms.map((vt) => ({
+            id: vt.id,
+            term: vt.term,
+            quote: vt.quote,
+            explanation: vt.explanation,
+            resolved: vt.resolved,
+          })),
+        })),
+        requirements: project.requirements.map((r) => ({
+          id: r.id,
+          stableKey: r.stableKey,
+          description: r.description,
+          category: r.category,
+          explanation: r.explanation,
+          status: r.status,
+          provenance: r.provenance,
+          isBlocking: r.isBlocking,
+          evidences: r.evidences.map((ev) => ({
+            id: ev.id,
+            quote: ev.quote,
+            matchStart: ev.matchStart,
+            matchEnd: ev.matchEnd,
+            withdrawal: ev.withdrawal ? { id: ev.withdrawal.id } : null,
+          })),
+        })),
+        deliverables: project.deliverables.map((d) => ({
+          id: d.id,
+          name: d.name,
+          description: d.description,
+          status: d.status,
+          isCompleted: d.isCompleted,
+        })),
+        questions: project.questions.map((q) => ({
+          id: q.id,
+          text: q.text,
+          technicalLevel: q.technicalLevel,
+          essential: q.essential,
+        })),
+      }}
+    />
   );
 }

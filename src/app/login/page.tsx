@@ -124,6 +124,21 @@ export default function LoginPage() {
             </Button>
           </form>
 
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-stone-200" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-2 text-stone-500">Or</span>
+            </div>
+          </div>
+
+          <a href="/api/auth/google" className="block">
+            <Button type="button" variant="outline" className="w-full">
+              Continue with Google
+            </Button>
+          </a>
+
           <div className="space-y-3 text-center text-sm">
             <Link href="/reset-password" className="text-stone-600 hover:text-stone-900 underline">
               Forgot password?

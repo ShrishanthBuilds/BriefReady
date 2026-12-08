@@ -13,6 +13,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [role, setRole] = useState<"FREELANCER" | "CLIENT">("FREELANCER");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,7 +32,7 @@ export default function RegisterPage() {
       const response = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, name: name || undefined }),
+        body: JSON.stringify({ email, password, name: name || undefined, role }),
       });
 
       const data = await response.json();
@@ -89,6 +90,36 @@ export default function RegisterPage() {
             )}
 
             <div>
+              <Label className="block text-sm font-medium text-stone-700">
+                I am signing up as
+              </Label>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRole("FREELANCER")}
+                  className={`rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                    role === "FREELANCER"
+                      ? "border-stone-900 bg-stone-900 text-white"
+                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
+                  }`}
+                >
+                  Freelancer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRole("CLIENT")}
+                  className={`rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                    role === "CLIENT"
+                      ? "border-stone-900 bg-stone-900 text-white"
+                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
+                  }`}
+                >
+                  Client
+                </button>
+              </div>
+            </div>
+
+            <div>
               <Label htmlFor="name" className="block text-sm font-medium text-stone-700">
                 Name
               </Label>
@@ -142,6 +173,21 @@ export default function RegisterPage() {
               {isSubmitting ? "Creating account..." : "Create account"}
             </Button>
           </form>
+
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-stone-200" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-2 text-stone-500">Or</span>
+            </div>
+          </div>
+
+          <a href={`/api/auth/google?role=${role}`} className="block">
+            <Button type="button" variant="outline" className="w-full">
+              Continue with Google as {role === "CLIENT" ? "Client" : "Freelancer"}
+            </Button>
+          </a>
 
           <p className="text-center text-sm text-stone-600">
             Already have an account?{" "}

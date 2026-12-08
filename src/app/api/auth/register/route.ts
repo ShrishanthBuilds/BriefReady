@@ -12,6 +12,7 @@ const registerSchema = z.object({
   email: z.string().email().max(255),
   password: z.string().min(8).max(128),
   name: z.string().max(120).optional(),
+  role: z.enum(["FREELANCER", "CLIENT"]).optional(),
 });
 
 export async function POST(request: Request) {
@@ -46,7 +47,12 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json(
       {
-        user: { id: user.id, email: user.email, name: user.name },
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+        },
         csrfToken: rawCsrfToken,
       },
       { status: 201 }
