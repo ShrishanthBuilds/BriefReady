@@ -1,0 +1,533 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectStatus {
+  DRAFT
+  AWAITING_CLIENT_CLARIFICATION
+  ANSWERS_RECEIVED
+  BRIEF_READY
+}
+
+enum RatingChoice {
+  numeric
+  prefer_not_to_say
+}
+
+enum RatingSource {
+  client_link
+  entered_by_freelancer_for_client
+}
+
+enum BudgetStatus {
+  stated
+  not_specified
+  vague
+}
+
+enum AnalysisStatus {
+  RUNNING
+  PENDING_REVIEW
+  ACTIVE
+  STALE
+  SUPERSEDED
+  REJECTED
+  FAILED
+}
+
+enum RequirementStatus {
+  CONFIRMED
+  UNCLEAR
+  MISSING
+  FREELANCER_DECISION
+}
+
+enum RequirementProvenance {
+  client_original
+  client_answer
+  freelancer_added
+  freelancer_edited
+  ai_generated
+}
+
+enum EvidenceSourceType {
+  original_request
+  client_answer
+}
+
+enum TechnicalLevel {
+  none
+  basic
+  technical
+}
+
+enum QuestionType {
+  standard
+  budget
+  contradiction
+}
+
+enum AnswerType {
+  text
+  not_sure
+  you_decide
+}
+
+enum AnswerSource {
+  client_link
+  entered_by_freelancer
+}
+
+enum ClientLinkState {
+  OPEN
+  LOCKED_ANALYSIS
+  HELD_FOR_REVIEW
+  CLOSED
+}
+
+enum DecisionType {
+  accept
+  defer
+  exclude
+}
+
+enum DecisionRecordStatus {
+  active
+  superseded
+}
+
+enum ResolutionStatus {
+  open
+  resolved
+}
+
+enum BriefConfirmationStatus {
+  active
+  superseded
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions           UserSession[]
+  passwordResets     PasswordResetToken[]
+  projects           Project[]
+  notifications      Notification[]
+  briefConfirmations BriefConfirmation[]
+}
+
+model UserSession {
+  id            String    @id @default(cuid())
+  userId        String
+  tokenHash     String    @unique
+  csrfTokenHash String
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Project {
+  id                      String        @id @default(cuid())
+  ownerId                 String
+  title                   String?
+  category                String?
+  status                  ProjectStatus @default(DRAFT)
+  ratingChoice            RatingChoice?
+  clientTechLevel         Int?
+  ratingSource            RatingSource?
+  ratingUpdatedAt         DateTime?
+  budgetMin               Decimal?      @db.Decimal(14, 2)
+  budgetMax               Decimal?      @db.Decimal(14, 2)
+  budgetCurrency          String?
+  budgetStatus            BudgetStatus  @default(not_specified)
+  budgetSourceAnswerId    String?
+  publicSummaryDraft      String?
+  publicSummaryApproved   String?
+  publicSummaryApprovedAt DateTime?
+  lockOwnerId             String?
+  lockVersion             Int           @default(0)
+  lockExpiresAt           DateTime?
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  owner              User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  originalRequest    OriginalRequest?
+  analyses           Analysis[]
+  requirements       Requirement[]
+  questions          ClarificationQuestion[]
+  answers            Answer[]
+  clientLinks        ClientLink[]
+  notifications      Notification[]
+  brief              Brief?
+  briefVersions      BriefVersion[]
+  deliverables       Deliverable[]
+  itemDecisions      ItemDecision[]
+  briefConfirmations BriefConfirmation[]
+  ratingHistory      RatingHistory[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model OriginalRequest {
+  id        String   @id @default(cuid())
+  projectId String   @unique
+  content   String
+  createdAt DateTime @default(now())
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  evidences Evidence[]
+}
+
+model Analysis {
+  id              String         @id @default(cuid())
+  projectId       String
+  version         Int
+  status          AnalysisStatus @default(RUNNING)
+  lockVersion     Int
+  failureCategory String?
+  retryCount      Int            @default(0)
+  provider        String?
+  model           String?
+  schemaVersion   String         @default("1.0")
+  isDemo          Boolean        @default(false)
+  summaryJson     Json?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  acceptedAt      DateTime?
+  rejectedAt      DateTime?
+
+  project         Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysisAnswers AnalysisAnswer[]
+  requirements    Requirement[]
+  vagueTerms      VagueTerm[]
+  questions       ClarificationQuestion[]
+
+  @@unique([projectId, version])
+  @@index([projectId, status])
+}
+
+model AnalysisAnswer {
+  analysisId String
+  answerId   String
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  answer   Answer   @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  @@id([analysisId, answerId])
+}
+
+model Requirement {
+  id               String                @id @default(cuid())
+  projectId        String
+  analysisId       String?
+  stableKey        String
+  description      String
+  category         String
+  explanation      String
+  status           RequirementStatus
+  provenance       RequirementProvenance
+  isBlocking       Boolean               @default(false)
+  isDeleted        Boolean               @default(false)
+  noLongerDetected Boolean               @default(false)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysis  Analysis?  @relation(fields: [analysisId], references: [id], onDelete: SetNull)
+  evidences Evidence[]
+
+  @@index([projectId, stableKey])
+  @@index([analysisId])
+}
+
+model Evidence {
+  id                String             @id @default(cuid())
+  requirementId     String
+  sourceType        EvidenceSourceType
+  originalRequestId String?
+  answerId          String?
+  quote             String
+  normalizedQuote   String
+  matchStart        Int
+  matchEnd          Int
+  createdAt         DateTime           @default(now())
+
+  requirement     Requirement         @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  originalRequest OriginalRequest?    @relation(fields: [originalRequestId], references: [id], onDelete: Cascade)
+  answer          Answer?             @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  withdrawal      EvidenceWithdrawal?
+
+  @@index([requirementId])
+  @@index([answerId])
+}
+
+model EvidenceWithdrawal {
+  id         String   @id @default(cuid())
+  evidenceId String   @unique
+  answerId   String
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  evidence Evidence @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  answer   Answer   @relation(fields: [answerId], references: [id], onDelete: Cascade)
+}
+
+model VagueTerm {
+  id                   String   @id @default(cuid())
+  analysisId           String
+  requirementStableKey String?
+  term                 String
+  quote                String
+  matchStart           Int
+  matchEnd             Int
+  explanation          String
+  resolved             Boolean  @default(false)
+  resolvedManually     Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+}
+
+model ClarificationQuestion {
+  id                   String         @id @default(cuid())
+  projectId            String
+  analysisId           String?
+  requirementStableKey String?
+  text                 String
+  priority             Int            @default(50)
+  technicalLevel       TechnicalLevel @default(none)
+  essential            Boolean        @default(false)
+  isCustomFreelancer   Boolean        @default(false)
+  isSkipped            Boolean        @default(false)
+  questionType         QuestionType   @default(standard)
+  createdAt            DateTime       @default(now())
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysis Analysis? @relation(fields: [analysisId], references: [id], onDelete: SetNull)
+  answers  Answer[]
+
+  @@index([projectId])
+  @@index([analysisId])
+}
+
+model Answer {
+  id             String       @id @default(cuid())
+  questionId     String
+  projectId      String
+  version        Int
+  answerType     AnswerType
+  answerSource   AnswerSource
+  text           String?
+  budgetMin      Decimal?     @db.Decimal(14, 2)
+  budgetMax      Decimal?     @db.Decimal(14, 2)
+  budgetCurrency String?
+  isCurrent      Boolean      @default(true)
+  withdrawnAt    DateTime?
+  createdAt      DateTime     @default(now())
+
+  question            ClarificationQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  project             Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysisAnswers     AnalysisAnswer[]
+  evidences           Evidence[]
+  evidenceWithdrawals EvidenceWithdrawal[]
+
+  @@unique([questionId, version])
+  @@index([projectId])
+}
+
+model ClientLink {
+  id           String          @id @default(cuid())
+  projectId    String
+  tokenHash    String          @unique
+  state        ClientLinkState @default(OPEN)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastOpenedAt DateTime?
+  heldAt       DateTime?
+  createdAt    DateTime        @default(now())
+
+  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sessions    ClientSession[]
+  submissions ClientSubmission[]
+
+  @@index([projectId, state])
+}
+
+model ClientSession {
+  id            String    @id @default(cuid())
+  clientLinkId  String
+  tokenHash     String    @unique
+  csrfTokenHash String
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  clientLink ClientLink @relation(fields: [clientLinkId], references: [id], onDelete: Cascade)
+
+  @@index([clientLinkId])
+}
+
+model ClientSubmission {
+  id           String   @id @default(cuid())
+  clientLinkId String
+  submissionId String
+  resultJson   Json
+  createdAt    DateTime @default(now())
+
+  clientLink ClientLink @relation(fields: [clientLinkId], references: [id], onDelete: Cascade)
+
+  @@unique([clientLinkId, submissionId])
+}
+
+model Notification {
+  id              String   @id @default(cuid())
+  recipientUserId String
+  projectId       String
+  submissionId    String?
+  type            String
+  message         String
+  isRead          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  recipient User    @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([recipientUserId, submissionId])
+  @@index([recipientUserId, isRead])
+}
+
+model Brief {
+  id                 String   @id @default(cuid())
+  projectId          String   @unique
+  draftSectionsJson  Json
+  draftVersionNumber Int      @default(1)
+  isDirty            Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+
+  project  Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions BriefVersion[]
+}
+
+model BriefVersion {
+  id            String   @id @default(cuid())
+  briefId       String
+  projectId     String
+  versionNumber Int
+  contentHash   String
+  snapshotJson  Json
+  createdAt     DateTime @default(now())
+
+  brief         Brief               @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  project       Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  confirmations BriefConfirmation[]
+
+  @@unique([briefId, versionNumber])
+  @@index([projectId])
+}
+
+model Deliverable {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  description String
+  status      String   @default("pending")
+  isCompleted Boolean  @default(false)
+  isDeleted   Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model ItemDecision {
+  id                   String               @id @default(cuid())
+  projectId            String
+  requirementStableKey String
+  decision             DecisionType
+  reason               String?
+  acknowledgedBlocking Boolean              @default(false)
+  resolutionStatus     ResolutionStatus?
+  resolutionNote       String?
+  status               DecisionRecordStatus @default(active)
+  createdAt            DateTime             @default(now())
+  supersededAt         DateTime?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, requirementStableKey, status])
+}
+
+model BriefConfirmation {
+  id                String                  @id @default(cuid())
+  projectId         String
+  briefVersionId    String
+  confirmedByUserId String
+  confirmedAt       DateTime                @default(now())
+  decisionsSnapshot Json
+  status            BriefConfirmationStatus @default(active)
+
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  briefVersion BriefVersion @relation(fields: [briefVersionId], references: [id], onDelete: Cascade)
+  confirmedBy  User         @relation(fields: [confirmedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}
+
+model RatingHistory {
+  id              String       @id @default(cuid())
+  projectId       String
+  ratingChoice    RatingChoice
+  clientTechLevel Int?
+  ratingSource    RatingSource
+  createdAt       DateTime     @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model RateLimitBucket {
+  id          String   @id @default(cuid())
+  scope       String
+  bucketKey   String
+  windowStart DateTime
+  count       Int      @default(1)
+  expiresAt   DateTime
+
+  @@unique([scope, bucketKey, windowStart])
+  @@index([expiresAt])
+}
