@@ -4,6 +4,7 @@ import { getRequestAuth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ProjectWorkspace } from "@/components/projects/ProjectWorkspace";
+import { ClientClarificationPanel } from "@/components/projects/ClientClarificationPanel";
 
 export default async function ProjectDetailPage({
   params,
@@ -89,16 +90,7 @@ export default async function ProjectDetailPage({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Clarifying Questions</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-stone-600">
-            Your request has been received and analyzed. The interactive
-            technical comfort rating gate and tailored questions will be
-            available here in the next stage (Stage 4a).
-          </CardContent>
-        </Card>
+        <ClientClarificationPanel projectId={project.id} />
       </div>
     );
   }

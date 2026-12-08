@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { FreelancerClarificationManager } from "@/components/projects/FreelancerClarificationManager";
 
 interface EvidenceItem {
   id: string;
@@ -471,69 +472,34 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
         </Card>
       )}
 
-      {/* Deliverables & Internal Questions Preview */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              Deliverables ({project.deliverables.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {project.deliverables.length === 0 ? (
-              <p className="text-sm text-stone-500">No deliverables yet.</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {project.deliverables.map((d) => (
-                  <li
-                    key={d.id}
-                    className="rounded-md border border-stone-200 p-3"
-                  >
-                    <p className="font-medium text-stone-900">{d.name}</p>
-                    <p className="text-xs text-stone-600">{d.description}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+      {/* Deliverables */}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            Deliverables ({project.deliverables.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {project.deliverables.length === 0 ? (
+            <p className="text-sm text-stone-500">No deliverables yet.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {project.deliverables.map((d) => (
+                <li
+                  key={d.id}
+                  className="rounded-md border border-stone-200 p-3"
+                >
+                  <p className="font-medium text-stone-900">{d.name}</p>
+                  <p className="text-xs text-stone-600">{d.description}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              Clarification Questions ({project.questions.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {project.questions.length === 0 ? (
-              <p className="text-sm text-stone-500">
-                No clarification questions generated yet.
-              </p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {project.questions.map((q) => (
-                  <li
-                    key={q.id}
-                    className="rounded-md border border-stone-200 p-3"
-                  >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="rounded bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
-                        {q.technicalLevel}
-                      </span>
-                      {q.essential && (
-                        <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-                          Essential
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-stone-800">{q.text}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      {/* Clarification Questions & Manual Fallback */}
+      <FreelancerClarificationManager projectId={project.id} />
     </div>
   );
 }
