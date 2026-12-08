@@ -115,6 +115,11 @@ export function Header() {
                   Dashboard
                 </Button>
               </Link>
+              <Link href="/notifications">
+                <Button variant="ghost" size="sm">
+                  Notifications
+                </Button>
+              </Link>
               <Link href="/projects/new">
                 <Button size="sm">New Brief</Button>
               </Link>

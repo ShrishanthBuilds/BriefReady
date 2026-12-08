@@ -105,6 +105,9 @@ export default async function ProjectDetailPage({
         clientMobileShared: project.clientMobileShared,
         clientMobileNumber: project.clientMobileNumber,
         publicSummaryDraft: project.publicSummaryDraft,
+        publicSummaryApprovedAt: project.publicSummaryApprovedAt
+          ? project.publicSummaryApprovedAt.toISOString()
+          : null,
         client: project.client,
         originalRequest: project.originalRequest,
         analyses: project.analyses.map((a) => ({

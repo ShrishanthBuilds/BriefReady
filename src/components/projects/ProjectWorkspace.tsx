@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { FreelancerClarificationManager } from "@/components/projects/FreelancerClarificationManager";
+import { ClientLinkManager } from "@/components/projects/ClientLinkManager";
 
 interface EvidenceItem {
   id: string;
@@ -73,6 +74,7 @@ export interface ProjectWorkspaceProps {
     clientMobileShared: boolean;
     clientMobileNumber: string | null;
     publicSummaryDraft: string | null;
+    publicSummaryApprovedAt: string | null;
     client: { name: string | null; email: string } | null;
     originalRequest: { content: string } | null;
     analyses: AnalysisItem[];
@@ -497,6 +499,14 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
           )}
         </CardContent>
       </Card>
+
+      {/* Public Summary & Client Link */}
+      <ClientLinkManager
+        projectId={project.id}
+        projectTitle={project.title}
+        initialSummaryDraft={project.publicSummaryDraft}
+        initialSummaryApprovedAt={project.publicSummaryApprovedAt}
+      />
 
       {/* Clarification Questions & Manual Fallback */}
       <FreelancerClarificationManager projectId={project.id} />
