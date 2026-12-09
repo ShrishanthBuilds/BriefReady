@@ -14,6 +14,7 @@ import {
   cancelAnalysisLock,
   commitAnalysisWithLock,
 } from "./locks";
+import { notifyAdminsOfFailure } from "./notifications";
 
 export interface ContradictionItem {
   stableKey: string;
@@ -173,6 +174,7 @@ export async function runLockedReanalysis(
     for (const row of dbKeyRows) {
       try {
         dbCandidates.push({
+          id: row.id,
           provider: row.provider,
           baseUrl: row.baseUrl,
           model: row.model,
@@ -187,6 +189,25 @@ export async function runLockedReanalysis(
       originalRequest: project.originalRequest.content,
       answers: answerInputs,
       dbCandidates,
+      onKeyFailure: async (info) => {
+        if (info.keyId && info.category === "provider_error") {
+          await db.aiProviderKey
+            .update({
+              where: { id: info.keyId },
+              data: {
+                lastTestOk: false,
+                lastTestStatus: info.message.slice(0, 200),
+                lastTestedAt: clock.now(),
+              },
+            })
+            .catch(() => {});
+        }
+        await notifyAdminsOfFailure(db, {
+          projectId: project.id,
+          type: "AI_KEY_FAILOVER",
+          message: `[AI Key Failover] Project "${project.title || project.id}" — ${info.provider}/${info.model} (${info.category}): ${info.message}`,
+        });
+      },
     });
 
     const contradictions = detectContradictions(
@@ -395,12 +416,18 @@ export async function runLockedReanalysis(
     const failureCategory =
       err instanceof AIAnalysisError ? err.category : "provider_error";
     const retryCount = err instanceof AIAnalysisError ? err.retryCount : 0;
+    const errMessage = err instanceof Error ? err.message : "Unknown re-analysis failure.";
 
     await db.analysis.update({
       where: { id: analysis.id },
       data: { status: "FAILED", failureCategory, retryCount },
     });
     await cancelAnalysisLock(db, project.id, clock);
+    await notifyAdminsOfFailure(db, {
+      projectId: project.id,
+      type: "AI_REANALYSIS_FAILED",
+      message: `[AI Re-analysis Failed] Project "${project.title || project.id}" (Analysis v${nextVersion}, category: ${failureCategory}, retries: ${retryCount}): ${errMessage}`,
+    });
     throw err;
   }
 }

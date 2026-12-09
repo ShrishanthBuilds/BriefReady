@@ -8,6 +8,7 @@ import {
 } from "./evidence";
 import { sanitizeTechnicalLevel, type RequirementItemInput } from "./schemas";
 import { systemClock, type Clock } from "../clock";
+import { notifyAdminsOfFailure } from "../notifications";
 
 export async function executeInitialAnalysis(
   db: PrismaClient,
@@ -60,6 +61,7 @@ export async function executeInitialAnalysis(
     for (const row of dbKeyRows) {
       try {
         dbCandidates.push({
+          id: row.id,
           provider: row.provider,
           baseUrl: row.baseUrl,
           model: row.model,
@@ -73,6 +75,25 @@ export async function executeInitialAnalysis(
     const aiResult = await runAIAnalysis({
       originalRequest: project.originalRequest.content,
       dbCandidates,
+      onKeyFailure: async (info) => {
+        if (info.keyId && info.category === "provider_error") {
+          await db.aiProviderKey
+            .update({
+              where: { id: info.keyId },
+              data: {
+                lastTestOk: false,
+                lastTestStatus: info.message.slice(0, 200),
+                lastTestedAt: clock.now(),
+              },
+            })
+            .catch(() => {});
+        }
+        await notifyAdminsOfFailure(db, {
+          projectId: project.id,
+          type: "AI_KEY_FAILOVER",
+          message: `[AI Key Failover] Project "${project.title || project.id}" — ${info.provider}/${info.model} (${info.category}): ${info.message}`,
+        });
+      },
     });
 
     const targetStatus: AnalysisStatus = params.autoActivateForClientIntake
@@ -135,26 +156,28 @@ export async function executeInitialAnalysis(
         }
       }
 
-      for (const vt of out.vagueTerms) {
-        const match = verifyQuoteInSources(vt.quote, sources);
-        await tx.vagueTerm.create({
-          data: {
-            analysisId: analysis.id,
-            requirementStableKey: vt.requirementStableKey ?? null,
-            term: vt.term,
-            quote: vt.quote,
-            matchStart: match.matchStart ?? 0,
-            matchEnd: match.matchEnd ?? vt.quote.length,
-            explanation: vt.explanation,
-            resolved: false,
-            resolvedManually: false,
-          },
+      if (out.vagueTerms.length > 0) {
+        await tx.vagueTerm.createMany({
+          data: out.vagueTerms.map((vt) => {
+            const match = verifyQuoteInSources(vt.quote, sources);
+            return {
+              analysisId: analysis.id,
+              requirementStableKey: vt.requirementStableKey ?? null,
+              term: vt.term,
+              quote: vt.quote,
+              matchStart: match.matchStart ?? 0,
+              matchEnd: match.matchEnd ?? vt.quote.length,
+              explanation: vt.explanation,
+              resolved: false,
+              resolvedManually: false,
+            };
+          }),
         });
       }
 
-      for (const q of out.clarificationQuestions) {
-        await tx.clarificationQuestion.create({
-          data: {
+      if (out.clarificationQuestions.length > 0) {
+        await tx.clarificationQuestion.createMany({
+          data: out.clarificationQuestions.map((q) => ({
             projectId: project.id,
             analysisId: analysis.id,
             requirementStableKey: q.requirementStableKey ?? null,
@@ -164,25 +187,22 @@ export async function executeInitialAnalysis(
             essential: q.essential,
             isCustomFreelancer: false,
             questionType: q.questionType,
-          },
+          })),
         });
       }
 
       const existingDeliverables = await tx.deliverable.count({
         where: { projectId: project.id, isDeleted: false },
       });
-      if (existingDeliverables === 0) {
-        for (let i = 0; i < out.deliverables.length; i++) {
-          const d = out.deliverables[i];
-          await tx.deliverable.create({
-            data: {
-              projectId: project.id,
-              name: d.name,
-              description: d.description,
-              sortOrder: i,
-            },
-          });
-        }
+      if (existingDeliverables === 0 && out.deliverables.length > 0) {
+        await tx.deliverable.createMany({
+          data: out.deliverables.map((d, i) => ({
+            projectId: project.id,
+            name: d.name,
+            description: d.description,
+            sortOrder: i,
+          })),
+        });
       }
 
       await tx.project.update({
@@ -217,6 +237,7 @@ export async function executeInitialAnalysis(
     const failureCategory =
       err instanceof AIAnalysisError ? err.category : "provider_error";
     const retryCount = err instanceof AIAnalysisError ? err.retryCount : 0;
+    const errMessage = err instanceof Error ? err.message : "Unknown AI analysis failure.";
 
     await db.analysis.update({
       where: { id: analysis.id },
@@ -225,6 +246,11 @@ export async function executeInitialAnalysis(
         failureCategory,
         retryCount,
       },
+    });
+    await notifyAdminsOfFailure(db, {
+      projectId: project.id,
+      type: "AI_ANALYSIS_FAILED",
+      message: `[AI Analysis Failed] Project "${project.title || project.id}" (Analysis v${nextVersion}, category: ${failureCategory}, retries: ${retryCount}): ${errMessage}`,
     });
     throw err;
   }

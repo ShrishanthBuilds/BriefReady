@@ -33,7 +33,46 @@ STRICT RULES:
 4. "e-commerce website" ONLY confirms an e-commerce website; it does NOT confirm payment methods, product counts, shipping, or user accounts.
 5. Urgency words ("quickly", "ASAP", "urgent", "fast") NEVER create a deadline; flag them as vague terms.
 6. Vague words ("modern", "simple", "fast", "quickly", "professional", "user-friendly", "ASAP", "affordable", "cheap", "reasonable") must be listed in vagueTerms with an exact quote and explanation.
-7. Output ONLY valid JSON matching the requested schema.`;
+7. Output ONLY valid JSON (no markdown fences) matching this exact structure:
+{
+  "metadata": {
+    "suggestedTitle": string | null,
+    "suggestedCategory": string | null,
+    "refinedSummary": string,
+    "budgetStatus": "stated" | "not_specified" | "vague",
+    "budgetMin": number | null,
+    "budgetMax": number | null,
+    "budgetCurrency": string | null
+  },
+  "confirmedRequirements": [RequirementItem],
+  "unclearRequirements": [RequirementItem],
+  "missingRequirements": [RequirementItem],
+  "deliverables": [{ "name": string, "description": string }],
+  "features": [RequirementItem],
+  "constraints": [RequirementItem],
+  "deadlines": [RequirementItem],
+  "clientResponsibilities": [RequirementItem],
+  "freelancerResponsibilities": [RequirementItem],
+  "vagueTerms": [{ "term": string, "quote": string, "explanation": string, "requirementStableKey": string | null }],
+  "clarificationQuestions": [{
+    "requirementStableKey": string | null,
+    "text": string,
+    "priority": number (1-100),
+    "technicalLevel": "none" | "basic" | "technical",
+    "essential": boolean,
+    "questionType": "standard" | "budget" | "contradiction"
+  }]
+}
+RequirementItem = {
+  "stableKey": string (kebab-case identifier),
+  "description": string,
+  "category": string,
+  "explanation": string,
+  "status": "CONFIRMED" | "UNCLEAR" | "MISSING" | "FREELANCER_DECISION",
+  "provenance": "client_original" | "client_answer" | "ai_generated",
+  "quote": string | null (exact verbatim substring when status is CONFIRMED or UNCLEAR),
+  "isBlocking": boolean
+}`;
 
 export function getConfiguredApiKeys(): string[] {
   const multi = process.env.AI_API_KEYS
@@ -49,10 +88,19 @@ export function getConfiguredApiKeys(): string[] {
 }
 
 export interface AIKeyCandidate {
+  id?: string;
   provider: string;
   baseUrl: string;
   model: string;
   apiKey: string;
+}
+
+export interface AIKeyFailureInfo {
+  keyId?: string;
+  provider: string;
+  model: string;
+  category: AIFailureCategory;
+  message: string;
 }
 
 export async function runAIAnalysis(params: {
@@ -60,6 +108,7 @@ export async function runAIAnalysis(params: {
   answers?: Array<{ id: string; questionText: string; text: string }>;
   maxRetries?: number;
   dbCandidates?: AIKeyCandidate[];
+  onKeyFailure?: (info: AIKeyFailureInfo) => Promise<void> | void;
 }): Promise<AIProviderResult> {
   const envKeys = getConfiguredApiKeys();
   const envBaseUrl = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
@@ -76,8 +125,10 @@ export async function runAIAnalysis(params: {
     })),
   ];
 
-  const timeoutMs = Number.parseInt(process.env.AI_TIMEOUT_MS || "30000", 10);
-  const maxRetries = params.maxRetries ?? 2;
+  const timeoutMs = Number.parseInt(process.env.AI_TIMEOUT_MS || "15000", 10);
+  const totalBudgetMs = Number.parseInt(process.env.AI_TOTAL_TIMEOUT_MS || "45000", 10);
+  const startedAt = Date.now();
+  const maxRetries = params.maxRetries ?? 1;
 
   const sources: EvidenceSource[] = [
     {
@@ -109,13 +160,28 @@ export async function runAIAnalysis(params: {
 
   for (const candidate of candidates) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const elapsedMs = Date.now() - startedAt;
+      if (elapsedMs >= totalBudgetMs) {
+        lastError =
+          lastError ??
+          new AIAnalysisError(
+            "provider_error",
+            totalAttempts,
+            `AI analysis exceeded total time budget (${totalBudgetMs}ms).`
+          );
+        throw lastError;
+      }
+      const remainingBudgetMs = Math.max(1000, totalBudgetMs - elapsedMs);
+      const effectiveTimeoutMs = Math.min(timeoutMs, remainingBudgetMs);
+
       totalAttempts += 1;
       try {
         const rawJson = await callOpenAICompatible({
+          provider: candidate.provider,
           baseUrl: candidate.baseUrl.replace(/\/$/, ""),
           apiKey: candidate.apiKey,
           model: candidate.model,
-          timeoutMs,
+          timeoutMs: effectiveTimeoutMs,
           originalRequest: params.originalRequest,
           answers: params.answers ?? [],
           retryHint: lastError ? lastError.message : undefined,
@@ -128,8 +194,17 @@ export async function runAIAnalysis(params: {
           lastError = new AIAnalysisError(
             "schema_error",
             attempt,
-            "AI provider returned invalid JSON."
+            `AI provider (${candidate.provider}/${candidate.model}) returned invalid JSON.`
           );
+          if (attempt === maxRetries && params.onKeyFailure) {
+            await params.onKeyFailure({
+              keyId: candidate.id,
+              provider: candidate.provider,
+              model: candidate.model,
+              category: lastError.category,
+              message: lastError.message,
+            });
+          }
           continue;
         }
 
@@ -138,8 +213,17 @@ export async function runAIAnalysis(params: {
           lastError = new AIAnalysisError(
             "schema_error",
             attempt,
-            `Schema validation failed: ${zodResult.error.issues[0]?.message || "invalid structure"}`
+            `Schema validation failed (${candidate.provider}/${candidate.model}): ${zodResult.error.issues[0]?.message || "invalid structure"}`
           );
+          if (attempt === maxRetries && params.onKeyFailure) {
+            await params.onKeyFailure({
+              keyId: candidate.id,
+              provider: candidate.provider,
+              model: candidate.model,
+              category: lastError.category,
+              message: lastError.message,
+            });
+          }
           continue;
         }
 
@@ -154,6 +238,15 @@ export async function runAIAnalysis(params: {
       } catch (err) {
         if (err instanceof AIAnalysisError) {
           lastError = err;
+          if (params.onKeyFailure) {
+            await params.onKeyFailure({
+              keyId: candidate.id,
+              provider: candidate.provider,
+              model: candidate.model,
+              category: err.category,
+              message: err.message,
+            });
+          }
           // If provider returned HTTP error (e.g., 401/429/5xx), immediately fail over to next key
           if (err.category === "provider_error") {
             break;
@@ -164,6 +257,15 @@ export async function runAIAnalysis(params: {
             attempt,
             err instanceof Error ? err.message : "AI provider request failed."
           );
+          if (params.onKeyFailure) {
+            await params.onKeyFailure({
+              keyId: candidate.id,
+              provider: candidate.provider,
+              model: candidate.model,
+              category: "provider_error",
+              message: lastError.message,
+            });
+          }
           break;
         }
       }
@@ -182,8 +284,10 @@ export function validateAndDowngradeAnalysis(
 ): AIAnalysisOutput {
   const processList = (items: AIAnalysisOutput["confirmedRequirements"]) =>
     items.map((item) => {
+      const hasQuote = typeof item.quote === "string" && item.quote.trim().length > 0;
+      const match = hasQuote ? verifyQuoteInSources(item.quote, sources) : { matched: false };
+
       if (item.status === "CONFIRMED") {
-        const match = verifyQuoteInSources(item.quote, sources);
         if (!match.matched) {
           return {
             ...item,
@@ -204,6 +308,22 @@ export function validateAndDowngradeAnalysis(
             explanation: `${item.explanation} (Downgraded: ${support.reason})`,
           };
         }
+      } else if (
+        item.status === "FREELANCER_DECISION" &&
+        (item.provenance === "client_original" || item.provenance === "client_answer") &&
+        !match.matched
+      ) {
+        return {
+          ...item,
+          status: "UNCLEAR" as const,
+          quote: null,
+          explanation: `${item.explanation} (Downgraded: client delegation quote could not be verified.)`,
+        };
+      } else if (hasQuote && !match.matched) {
+        return {
+          ...item,
+          quote: null,
+        };
       }
       return item;
     });
@@ -212,13 +332,17 @@ export function validateAndDowngradeAnalysis(
     ...output,
     confirmedRequirements: processList(output.confirmedRequirements),
     unclearRequirements: processList(output.unclearRequirements),
+    missingRequirements: processList(output.missingRequirements),
     features: processList(output.features),
     constraints: processList(output.constraints),
     deadlines: processList(output.deadlines),
+    clientResponsibilities: processList(output.clientResponsibilities),
+    freelancerResponsibilities: processList(output.freelancerResponsibilities),
   };
 }
 
 async function callOpenAICompatible(params: {
+  provider: string;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -244,7 +368,7 @@ async function callOpenAICompatible(params: {
     answersBlock,
     "</untrusted_client_data>",
     params.retryHint ? `\nPrevious output error to fix: ${params.retryHint}` : "",
-    "\nReturn JSON with keys: metadata, confirmedRequirements, unclearRequirements, missingRequirements, deliverables, features, constraints, deadlines, clientResponsibilities, freelancerResponsibilities, vagueTerms, clarificationQuestions.",
+    "\nReturn ONLY raw JSON matching the exact schema specified in the system prompt.",
   ].join("\n");
 
   const controller = new AbortController();
@@ -270,25 +394,60 @@ async function callOpenAICompatible(params: {
     });
 
     if (!res.ok) {
+      let detail = "";
+      try {
+        const errBody = (await res.json()) as {
+          error?: { message?: string };
+          message?: string;
+        };
+        const rawMsg = errBody?.error?.message || errBody?.message || "";
+        if (rawMsg) {
+          detail = `: ${rawMsg.slice(0, 200)}`;
+        }
+      } catch {
+        // ignore unparseable error body
+      }
       throw new AIAnalysisError(
         "provider_error",
         0,
-        `AI provider HTTP ${res.status}`
+        `${params.provider} (${params.model}) HTTP ${res.status}${detail}`
       );
     }
 
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) {
+    const rawContent = data.choices?.[0]?.message?.content?.trim();
+    if (!rawContent) {
       throw new AIAnalysisError(
         "schema_error",
         0,
-        "AI provider returned empty content."
+        `${params.provider} (${params.model}) returned empty content.`
       );
     }
-    return content;
+    const stripped = rawContent
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    return stripped;
+  } catch (err) {
+    if (err instanceof AIAnalysisError) {
+      throw err;
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new AIAnalysisError(
+        "provider_error",
+        0,
+        `${params.provider} (${params.model}) timed out after ${params.timeoutMs}ms.`
+      );
+    }
+    throw new AIAnalysisError(
+      "provider_error",
+      0,
+      `${params.provider} (${params.model}) request failed: ${
+        err instanceof Error ? err.message : "unknown error"
+      }`
+    );
   } finally {
     clearTimeout(timer);
   }
