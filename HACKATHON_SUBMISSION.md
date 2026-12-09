@@ -1,7 +1,7 @@
 # BriefReady — Hackathon Submission Package
 
 **Repository:** https://github.com/ShrishanthBuilds/BriefReady.git  
-**Live Demo (Local):** `http://localhost:3000` (see Setup & Run Commands in [README.md](README.md))  
+**Live Website:** https://briefready-lbo2.onrender.com  
 
 ---
 
@@ -54,7 +54,8 @@ Built in 7 incremental, test-verified stages:
 
 ## 2. Round 2 — The Build (Architecture, Libraries & 3 Named Improvements)
 
-### Repository & Demo
+### Repository & Live Demo
+- **Live Deployed Website:** https://briefready-lbo2.onrender.com
 - **Source Repository:** https://github.com/ShrishanthBuilds/BriefReady.git
 - **Architecture & API Docs:** See [README.md](README.md) for the full endpoint table, security headers, and backup/restore instructions.
 
