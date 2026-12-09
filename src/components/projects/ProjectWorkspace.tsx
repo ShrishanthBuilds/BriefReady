@@ -525,6 +525,47 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
 
       {/* Clarification Questions & Manual Fallback */}
       <FreelancerClarificationManager projectId={project.id} />
+
+      {/* Analysis History */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Analysis History ({project.analyses.length})</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {project.analyses.length === 0 ? (
+            <p className="text-sm text-stone-500">No analyses run yet.</p>
+          ) : (
+            <ul className="space-y-2 text-xs text-stone-700">
+              {project.analyses.map((a) => (
+                <li
+                  key={a.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-stone-200 p-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">v{a.version}</span>
+                    <span className="rounded bg-stone-100 px-2 py-0.5 font-medium">
+                      {a.status}
+                    </span>
+                    {a.isDemo && (
+                      <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-800 font-medium">
+                        DEMO
+                      </span>
+                    )}
+                    {a.failureCategory && (
+                      <span className="text-red-700">
+                        ({a.failureCategory})
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-stone-500">
+                    {a.provider || "unknown"} / {a.model || "default"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

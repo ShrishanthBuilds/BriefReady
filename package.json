@@ -20,11 +20,14 @@
     "db:push": "prisma db push"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@prisma/client": "^6.6.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "dejavu-fonts-ttf": "^2.37.3",
     "lucide-react": "^0.487.0",
     "next": "^15.3.0",
+    "pdf-lib": "^1.17.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^3.24.2"

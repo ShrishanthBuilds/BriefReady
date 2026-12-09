@@ -331,7 +331,42 @@ export function BriefEditorPanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <a
+            href={`/api/projects/${projectId}/brief/pdf`}
+            download
+          >
+            <Button variant="outline" size="sm" type="button">
+              Download PDF
+            </Button>
+          </a>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={async () => {
+              if (!sections) return;
+              const text = BRIEF_SECTION_LABELS.map(
+                ({ key, label }) => `## ${label}\n${sections[key] || ""}`
+              ).join("\n\n");
+              try {
+                await navigator.clipboard.writeText(text);
+                setInfo("Brief copied to clipboard.");
+              } catch {
+                // ignore clipboard failure in restricted contexts
+              }
+            }}
+          >
+            Copy Brief
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={() => window.print()}
+          >
+            Print
+          </Button>
           <Button variant="outline" size="sm" onClick={handleSaveVersion}>
             Save Formal Version
           </Button>
@@ -632,9 +667,17 @@ export function BriefEditorPanel({
           ) : (
             <ul className="space-y-1 text-xs">
               {versions.map((v) => (
-                <li key={v.id}>
-                  Version {v.versionNumber} ·{" "}
-                  {new Date(v.createdAt).toLocaleString()}
+                <li key={v.id} className="flex items-center gap-3">
+                  <span>
+                    Version {v.versionNumber} ·{" "}
+                    {new Date(v.createdAt).toLocaleString()}
+                  </span>
+                  <a
+                    href={`/api/projects/${projectId}/brief/pdf?versionId=${v.id}`}
+                    className="underline text-stone-800 hover:text-stone-950 print:hidden"
+                  >
+                    PDF
+                  </a>
                 </li>
               ))}
             </ul>
