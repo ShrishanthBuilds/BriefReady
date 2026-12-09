@@ -545,3 +545,20 @@ model RateLimitBucket {
   @@unique([scope, bucketKey, windowStart])
   @@index([expiresAt])
 }
+
+model AiProviderKey {
+  id             String    @id @default(cuid())
+  provider       String
+  baseUrl        String
+  model          String
+  encryptedKey   String
+  keyHint        String
+  keyHash        String    @unique
+  isActive       Boolean   @default(true)
+  lastTestOk     Boolean?
+  lastTestStatus String?
+  lastTestedAt   DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([isActive, createdAt])
+}

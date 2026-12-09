@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { AdminAiKeysPanel } from "@/components/dashboard/AdminAiKeysPanel";
 
 type ProjectStatus =
   | "DRAFT"
@@ -53,6 +54,7 @@ const statusColors: Record<ProjectStatus, string> = {
 export default function DashboardPage() {
   const router = useRouter();
   const [projects, setProjects] = useState<DashboardProject[]>([]);
+  const [viewerRole, setViewerRole] = useState<string>("FREELANCER");
   const [counts, setCounts] = useState<DashboardCounts>({
     total: 0,
     draft: 0,
@@ -81,6 +83,7 @@ export default function DashboardPage() {
         const data = await res.json();
         if (!active) return;
         setProjects(data.projects ?? []);
+        setViewerRole(data.role ?? "FREELANCER");
         setCounts(
           data.counts ?? {
             total: 0,
@@ -325,6 +328,8 @@ export default function DashboardPage() {
           )}
         </CardContent>
       </Card>
+
+      {viewerRole === "ADMIN" && <AdminAiKeysPanel />}
     </div>
   );
 }

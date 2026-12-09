@@ -48,14 +48,34 @@ export function getConfiguredApiKeys(): string[] {
   return multi;
 }
 
+export interface AIKeyCandidate {
+  provider: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
+
 export async function runAIAnalysis(params: {
   originalRequest: string;
   answers?: Array<{ id: string; questionText: string; text: string }>;
   maxRetries?: number;
+  dbCandidates?: AIKeyCandidate[];
 }): Promise<AIProviderResult> {
-  const apiKeys = getConfiguredApiKeys();
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-  const model = process.env.AI_MODEL?.trim() || "gpt-4o-mini";
+  const envKeys = getConfiguredApiKeys();
+  const envBaseUrl = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+  const envModel = process.env.AI_MODEL?.trim() || "gpt-4o-mini";
+  const envProvider = process.env.AI_PROVIDER?.trim() || "openai-compatible";
+
+  const candidates: AIKeyCandidate[] = [
+    ...(params.dbCandidates ?? []),
+    ...envKeys.map((apiKey) => ({
+      provider: envProvider,
+      baseUrl: envBaseUrl,
+      model: envModel,
+      apiKey,
+    })),
+  ];
+
   const timeoutMs = Number.parseInt(process.env.AI_TIMEOUT_MS || "30000", 10);
   const maxRetries = params.maxRetries ?? 2;
 
@@ -73,7 +93,7 @@ export async function runAIAnalysis(params: {
   ];
 
   // Deterministic DEMO MODE when no API keys are configured
-  if (apiKeys.length === 0) {
+  if (candidates.length === 0) {
     const demo = buildDeterministicDemoAnalysis(params.originalRequest);
     return {
       output: demo,
@@ -87,14 +107,14 @@ export async function runAIAnalysis(params: {
   let lastError: AIAnalysisError | null = null;
   let totalAttempts = 0;
 
-  for (const apiKey of apiKeys) {
+  for (const candidate of candidates) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       totalAttempts += 1;
       try {
         const rawJson = await callOpenAICompatible({
-          baseUrl,
-          apiKey,
-          model,
+          baseUrl: candidate.baseUrl.replace(/\/$/, ""),
+          apiKey: candidate.apiKey,
+          model: candidate.model,
           timeoutMs,
           originalRequest: params.originalRequest,
           answers: params.answers ?? [],
@@ -127,8 +147,8 @@ export async function runAIAnalysis(params: {
         return {
           output: validated,
           isDemo: false,
-          provider: process.env.AI_PROVIDER?.trim() || "openai-compatible",
-          model,
+          provider: candidate.provider,
+          model: candidate.model,
           retryCount: totalAttempts - 1,
         };
       } catch (err) {

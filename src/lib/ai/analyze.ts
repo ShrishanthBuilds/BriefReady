@@ -1,5 +1,6 @@
 import type { AnalysisStatus, Prisma, PrismaClient } from "@prisma/client";
-import { AIAnalysisError, runAIAnalysis } from "./provider";
+import { AIAnalysisError, runAIAnalysis, type AIKeyCandidate } from "./provider";
+import { decryptSecret } from "../crypto";
 import {
   isValidStatusProvenance,
   verifyQuoteInSources,
@@ -51,8 +52,27 @@ export async function executeInitialAnalysis(
   });
 
   try {
+    const dbKeyRows = await db.aiProviderKey.findMany({
+      where: { isActive: true },
+      orderBy: [{ lastTestOk: "desc" }, { createdAt: "asc" }],
+    });
+    const dbCandidates: AIKeyCandidate[] = [];
+    for (const row of dbKeyRows) {
+      try {
+        dbCandidates.push({
+          provider: row.provider,
+          baseUrl: row.baseUrl,
+          model: row.model,
+          apiKey: decryptSecret(row.encryptedKey),
+        });
+      } catch {
+        // skip unreadable key
+      }
+    }
+
     const aiResult = await runAIAnalysis({
       originalRequest: project.originalRequest.content,
+      dbCandidates,
     });
 
     const targetStatus: AnalysisStatus = params.autoActivateForClientIntake
