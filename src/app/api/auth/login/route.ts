@@ -15,7 +15,7 @@ import {
 } from "@/lib/rate-limit";
 
 const loginSchema = z.object({
-  email: z.string().email().max(255),
+  email: z.string().min(1).max(255),
   password: z.string().min(1).max(128),
 });
 
@@ -55,7 +55,12 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json(
       {
-        user: { id: user.id, email: user.email, name: user.name },
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+        },
         csrfToken: rawCsrfToken,
       },
       { status: 200 }

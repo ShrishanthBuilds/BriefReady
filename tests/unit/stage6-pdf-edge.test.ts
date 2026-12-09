@@ -67,12 +67,14 @@ describe("Stage 6 Unit: Unicode Multi-Page PDF & Edge Cases", () => {
 
   it("retries invalid AI JSON a bounded number of times and fails with schema_error", async () => {
     process.env.AI_API_KEY = "sk-test-fake";
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [{ message: { content: "not valid json {" } }],
-        }),
-        { status: 200 }
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "not valid json {" } }],
+          }),
+          { status: 200 }
+        )
       )
     );
 

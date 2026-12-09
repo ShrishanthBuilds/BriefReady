@@ -13,11 +13,14 @@ export async function GET(
 
   const { id } = await context.params;
 
+  const isAdmin = auth.user.role === "ADMIN";
   const project = await prisma.project.findFirst({
-    where: {
-      id,
-      OR: [{ ownerId: auth.user.id }, { clientId: auth.user.id }],
-    },
+    where: isAdmin
+      ? { id }
+      : {
+          id,
+          OR: [{ ownerId: auth.user.id }, { clientId: auth.user.id }],
+        },
     include: {
       owner: { select: { id: true, name: true, email: true } },
       client: { select: { id: true, name: true, email: true } },

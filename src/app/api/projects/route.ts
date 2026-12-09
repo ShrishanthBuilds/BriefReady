@@ -136,9 +136,12 @@ export async function GET() {
   const holdCutoff = new Date(now.getTime() - holdThresholdMs);
 
   const isClient = auth.user.role === "CLIENT";
-  const whereClause = isClient
-    ? { clientId: auth.user.id }
-    : { ownerId: auth.user.id };
+  const isAdmin = auth.user.role === "ADMIN";
+  const whereClause = isAdmin
+    ? {}
+    : isClient
+      ? { clientId: auth.user.id }
+      : { ownerId: auth.user.id };
 
   const [rawProjects, unreadNotifications] = await Promise.all([
     prisma.project.findMany({

@@ -124,12 +124,37 @@ export async function loginUser(
   input: { email: string; password: string; previousRawToken?: string | null },
   clock: Clock = systemClock
 ) {
-  const normalizedEmail = input.email.trim().toLowerCase();
-  const user = await db.user.findUnique({
+  const rawIdentifier = input.email.trim();
+  const normalizedEmail = rawIdentifier.toLowerCase();
+
+  const adminUser = process.env.ADMIN_USERNAME?.trim();
+  const adminPass = process.env.ADMIN_PASSWORD;
+  const isAdminLogin =
+    Boolean(adminUser && adminPass) &&
+    constantTimeEqual(normalizedEmail, adminUser!.toLowerCase()) &&
+    constantTimeEqual(input.password, adminPass!);
+
+  let user = await db.user.findUnique({
     where: { email: normalizedEmail },
   });
 
-  if (!user || !verifyPassword(input.password, user.passwordHash)) {
+  if (isAdminLogin) {
+    if (!user) {
+      user = await db.user.create({
+        data: {
+          email: normalizedEmail,
+          name: adminUser,
+          role: "ADMIN",
+          passwordHash: hashPassword(input.password),
+        },
+      });
+    } else if (user.role !== "ADMIN") {
+      user = await db.user.update({
+        where: { id: user.id },
+        data: { role: "ADMIN" },
+      });
+    }
+  } else if (!user || !verifyPassword(input.password, user.passwordHash)) {
     throw new AuthError("INVALID_CREDENTIALS", "Invalid email or password.");
   }
 

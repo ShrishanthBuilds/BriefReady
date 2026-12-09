@@ -9,6 +9,7 @@ interface AuthUser {
   id: string;
   email: string;
   name: string | null;
+  role: "FREELANCER" | "CLIENT" | "ADMIN";
 }
 
 export function Header() {
@@ -115,6 +116,11 @@ export function Header() {
                   Dashboard
                 </Button>
               </Link>
+              {user.role === "ADMIN" && (
+                <span className="rounded-full bg-stone-900 px-2.5 py-0.5 text-xs font-semibold text-white">
+                  ADMIN
+                </span>
+              )}
               <Link href="/notifications">
                 <Button variant="ghost" size="sm">
                   Notifications

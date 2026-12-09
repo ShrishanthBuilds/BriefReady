@@ -35,12 +35,25 @@ STRICT RULES:
 6. Vague words ("modern", "simple", "fast", "quickly", "professional", "user-friendly", "ASAP", "affordable", "cheap", "reasonable") must be listed in vagueTerms with an exact quote and explanation.
 7. Output ONLY valid JSON matching the requested schema.`;
 
+export function getConfiguredApiKeys(): string[] {
+  const multi = process.env.AI_API_KEYS
+    ? process.env.AI_API_KEYS.split(",")
+        .map((k) => k.trim())
+        .filter(Boolean)
+    : [];
+  const single = process.env.AI_API_KEY?.trim();
+  if (single && !multi.includes(single)) {
+    multi.unshift(single);
+  }
+  return multi;
+}
+
 export async function runAIAnalysis(params: {
   originalRequest: string;
   answers?: Array<{ id: string; questionText: string; text: string }>;
   maxRetries?: number;
 }): Promise<AIProviderResult> {
-  const apiKey = process.env.AI_API_KEY?.trim();
+  const apiKeys = getConfiguredApiKeys();
   const baseUrl = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
   const model = process.env.AI_MODEL?.trim() || "gpt-4o-mini";
   const timeoutMs = Number.parseInt(process.env.AI_TIMEOUT_MS || "30000", 10);
@@ -59,8 +72,8 @@ export async function runAIAnalysis(params: {
     })),
   ];
 
-  // Deterministic DEMO MODE when no API key is configured
-  if (!apiKey) {
+  // Deterministic DEMO MODE when no API keys are configured
+  if (apiKeys.length === 0) {
     const demo = buildDeterministicDemoAnalysis(params.originalRequest);
     return {
       output: demo,
@@ -72,58 +85,67 @@ export async function runAIAnalysis(params: {
   }
 
   let lastError: AIAnalysisError | null = null;
+  let totalAttempts = 0;
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      const rawJson = await callOpenAICompatible({
-        baseUrl,
-        apiKey,
-        model,
-        timeoutMs,
-        originalRequest: params.originalRequest,
-        answers: params.answers ?? [],
-        retryHint: lastError ? lastError.message : undefined,
-      });
-
-      let parsedObj: unknown;
+  for (const apiKey of apiKeys) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      totalAttempts += 1;
       try {
-        parsedObj = JSON.parse(rawJson);
-      } catch {
-        lastError = new AIAnalysisError(
-          "schema_error",
-          attempt,
-          "AI provider returned invalid JSON."
-        );
-        continue;
-      }
+        const rawJson = await callOpenAICompatible({
+          baseUrl,
+          apiKey,
+          model,
+          timeoutMs,
+          originalRequest: params.originalRequest,
+          answers: params.answers ?? [],
+          retryHint: lastError ? lastError.message : undefined,
+        });
 
-      const zodResult = aiAnalysisOutputSchema.safeParse(parsedObj);
-      if (!zodResult.success) {
-        lastError = new AIAnalysisError(
-          "schema_error",
-          attempt,
-          `Schema validation failed: ${zodResult.error.issues[0]?.message || "invalid structure"}`
-        );
-        continue;
-      }
+        let parsedObj: unknown;
+        try {
+          parsedObj = JSON.parse(rawJson);
+        } catch {
+          lastError = new AIAnalysisError(
+            "schema_error",
+            attempt,
+            "AI provider returned invalid JSON."
+          );
+          continue;
+        }
 
-      const validated = validateAndDowngradeAnalysis(zodResult.data, sources);
-      return {
-        output: validated,
-        isDemo: false,
-        provider: process.env.AI_PROVIDER?.trim() || "openai-compatible",
-        model,
-        retryCount: attempt,
-      };
-    } catch (err) {
-      if (err instanceof AIAnalysisError) {
-        lastError = err;
-      } else {
-        lastError = new AIAnalysisError(
-          "provider_error",
-          attempt,
-          err instanceof Error ? err.message : "AI provider request failed."
-        );
+        const zodResult = aiAnalysisOutputSchema.safeParse(parsedObj);
+        if (!zodResult.success) {
+          lastError = new AIAnalysisError(
+            "schema_error",
+            attempt,
+            `Schema validation failed: ${zodResult.error.issues[0]?.message || "invalid structure"}`
+          );
+          continue;
+        }
+
+        const validated = validateAndDowngradeAnalysis(zodResult.data, sources);
+        return {
+          output: validated,
+          isDemo: false,
+          provider: process.env.AI_PROVIDER?.trim() || "openai-compatible",
+          model,
+          retryCount: totalAttempts - 1,
+        };
+      } catch (err) {
+        if (err instanceof AIAnalysisError) {
+          lastError = err;
+          // If provider returned HTTP error (e.g., 401/429/5xx), immediately fail over to next key
+          if (err.category === "provider_error") {
+            break;
+          }
+        } else {
+          lastError = new AIAnalysisError(
+            "provider_error",
+            attempt,
+            err instanceof Error ? err.message : "AI provider request failed."
+          );
+          break;
+        }
       }
     }
   }

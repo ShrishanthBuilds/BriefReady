@@ -10,6 +10,7 @@ datasource db {
 enum UserRole {
   FREELANCER
   CLIENT
+  ADMIN
 }
 
 enum ProjectStatus {
