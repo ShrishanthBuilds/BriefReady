@@ -109,7 +109,7 @@ export default function NewProjectPage() {
                   ? clientMobileNumber.trim()
                   : null,
               }
-            : {}),
+            : { autoAnalyze: true }),
         }),
       });
 

@@ -302,6 +302,46 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
         </div>
       )}
 
+      {/* Next Recommended Step Banner */}
+      {!pendingAnalysis && project.status !== "BRIEF_READY" && (
+        <div className="flex flex-col gap-3 rounded-lg border border-stone-200 bg-stone-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-sm text-stone-800">
+            <span className="font-semibold text-stone-900">Next step: </span>
+            {project.analyses.length === 0 ? (
+              <span>Run initial AI analysis to extract requirements and questions.</span>
+            ) : project.status === "ANSWERS_RECEIVED" ? (
+              <span>
+                Client answers received — run re-analysis to incorporate them into the brief.
+              </span>
+            ) : !project.publicSummaryApprovedAt ? (
+              <span>
+                Review the public summary below and click{" "}
+                <strong>Approve &amp; Generate Link</strong> to collect client answers.
+              </span>
+            ) : (
+              <span>
+                Review unresolved items and confirm scope in the Brief Editor.
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {project.analyses.length === 0 ? (
+              <Button size="sm" onClick={handleAnalyze} disabled={analyzing}>
+                {analyzing ? "Analyzing..." : "Run AI Analysis"}
+              </Button>
+            ) : project.status === "ANSWERS_RECEIVED" ? (
+              <Button size="sm" onClick={handleAnalyze} disabled={analyzing}>
+                {analyzing ? "Analyzing..." : "Re-analyze with Answers"}
+              </Button>
+            ) : project.publicSummaryApprovedAt ? (
+              <Link href={`/projects/${project.id}/brief`}>
+                <Button size="sm">Open Brief &amp; Confirm</Button>
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      )}
+
       {/* Raw Client Request vs AI Refined Summary */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

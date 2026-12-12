@@ -101,6 +101,42 @@ export async function generateBriefSections(
         : `- ${r.description} (To be confirmed.)`;
     });
 
+  // Group extracted requirements by category so AI findings land in the
+  // right brief section instead of every section saying "To be confirmed."
+  const byCategory = (pattern: RegExp) =>
+    project.requirements.filter((r) => pattern.test(r.category.toLowerCase()));
+
+  const asLines = (
+    items: Array<{ description: string }>,
+    fallback: string
+  ) =>
+    items.length > 0
+      ? items.map((r) => `- ${r.description}`).join("\n")
+      : fallback;
+
+  const featureReqs = byCategory(
+    /feature|functional|scope|requirement|capabilit/
+  );
+  const pageReqs = byCategory(/page|screen|flow|journey/);
+  const designReqs = byCategory(/design|brand|visual|style|ux|ui/);
+  const techReqs = byCategory(/tech|stack|hosting|cms|platform|integration/);
+  const constraintReqs = byCategory(
+    /constraint|non.?functional|performance|security|accessib|compliance/
+  );
+  const deadlineReqs = byCategory(/deadline|timeline|milestone|schedule/);
+  const clientRespReqs = byCategory(/client.?responsib|content|asset|copy/);
+
+  const timelineLines =
+    deadlineReqs.length > 0
+      ? deadlineReqs
+          .map((r) =>
+            r.status === "CONFIRMED"
+              ? `- ${r.description}`
+              : `- ${r.description} (pending confirmation)`
+          )
+          .join("\n")
+      : "To be confirmed.";
+
   const budgetLine =
     project.budgetStatus === "stated" && project.budgetMin !== null
       ? `${project.budgetCurrency || "USD"} ${project.budgetMin}${
@@ -138,19 +174,29 @@ export async function generateBriefSections(
       `Project brief for ${project.title || "Untitled project"}.`,
     objectives: confirmedLines,
     scope: confirmedLines,
-    confirmedFeatures: confirmedLines,
-    pagesScreens: "To be confirmed.",
-    functionalRequirements: confirmedLines,
-    nonFunctionalRequirements: "",
-    designRequirements: "To be confirmed.",
-    technologyPreferences: "",
+    confirmedFeatures: asLines(featureReqs, confirmedLines),
+    pagesScreens:
+      pageReqs.length > 0
+        ? asLines(pageReqs, "To be confirmed.")
+        : asLines(featureReqs, "To be confirmed."),
+    functionalRequirements: asLines(featureReqs, confirmedLines),
+    nonFunctionalRequirements: asLines(constraintReqs, ""),
+    designRequirements: asLines(designReqs, "To be confirmed."),
+    technologyPreferences: asLines(techReqs, ""),
     budget: budgetLine,
-    contentResponsibilities: "To be confirmed.",
+    contentResponsibilities: asLines(
+      clientRespReqs,
+      "To be confirmed."
+    ),
     deliverables: deliverablesLines,
-    timelineAndMilestones: "To be confirmed.",
-    clientResponsibilities: "To be confirmed.",
+    timelineAndMilestones: timelineLines,
+    clientResponsibilities: asLines(clientRespReqs, "To be confirmed."),
     freelancerResponsibilities: freelancerLines,
-    acceptanceCriteria: "All confirmed requirements delivered and verified.",
+    acceptanceCriteria: [
+      "- All confirmed requirements are delivered and verified.",
+      "- The delivered scope matches the confirmed and delegated items in this brief.",
+      "- Deferred items remain explicitly out of scope until separately agreed.",
+    ].join("\n"),
     risksAccepted:
       risksAccepted.length > 0 ? risksAccepted.join("\n") : "None.",
     outOfScope: outOfScope.length > 0 ? outOfScope.join("\n") : "None.",
@@ -323,26 +369,24 @@ export async function createFormalBriefVersionIfChanged(
   });
 }
 
-export async function recordItemDecision(
-  db: PrismaClient,
-  params: {
-    projectId: string;
-    requirementStableKey: string;
-    decision: DecisionType;
-    reason?: string | null;
-    acknowledgedBlocking?: boolean;
-    resolutionStatus?: ResolutionStatus | null;
-    resolutionNote?: string | null;
-    clock?: Clock;
-  }
-) {
-  const clock = params.clock ?? systemClock;
-  const now = clock.now();
+export interface ItemDecisionInput {
+  requirementStableKey: string;
+  decision: DecisionType;
+  reason?: string | null;
+  acknowledgedBlocking?: boolean;
+  resolutionStatus?: ResolutionStatus | null;
+  resolutionNote?: string | null;
+}
 
-  const req = await db.requirement.findFirst({
+async function validateDecisionInput(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  input: ItemDecisionInput
+) {
+  const req = await tx.requirement.findFirst({
     where: {
-      projectId: params.projectId,
-      stableKey: params.requirementStableKey,
+      projectId,
+      stableKey: input.requirementStableKey,
       isDeleted: false,
       OR: [
         { analysisId: null },
@@ -356,19 +400,19 @@ export async function recordItemDecision(
   }
 
   if (
-    (params.decision === "defer" || params.decision === "exclude") &&
-    !params.reason?.trim()
+    (input.decision === "defer" || input.decision === "exclude") &&
+    !input.reason?.trim()
   ) {
     throw new BriefConfirmationError(
       400,
-      `A written reason is required to ${params.decision} an item.`
+      `A written reason is required to ${input.decision} an item.`
     );
   }
 
   if (
     req.isBlocking &&
-    (params.decision === "accept" || params.decision === "defer") &&
-    !params.acknowledgedBlocking
+    (input.decision === "accept" || input.decision === "defer") &&
+    !input.acknowledgedBlocking
   ) {
     throw new BriefConfirmationError(
       400,
@@ -376,7 +420,38 @@ export async function recordItemDecision(
     );
   }
 
+  return req;
+}
+
+function buildDecisionData(
+  projectId: string,
+  input: ItemDecisionInput,
+  now: Date
+): Prisma.ItemDecisionUncheckedCreateInput {
+  return {
+    projectId,
+    requirementStableKey: input.requirementStableKey,
+    decision: input.decision,
+    reason: input.reason?.trim() || null,
+    acknowledgedBlocking: Boolean(input.acknowledgedBlocking),
+    resolutionStatus:
+      input.decision === "accept" ? (input.resolutionStatus ?? "open") : null,
+    resolutionNote: input.resolutionNote?.trim() || null,
+    status: "active",
+    createdAt: now,
+  };
+}
+
+export async function recordItemDecision(
+  db: PrismaClient,
+  params: ItemDecisionInput & { projectId: string; clock?: Clock }
+) {
+  const clock = params.clock ?? systemClock;
+  const now = clock.now();
+
   return db.$transaction(async (tx) => {
+    await validateDecisionInput(tx, params.projectId, params);
+
     await tx.itemDecision.updateMany({
       where: {
         projectId: params.projectId,
@@ -390,21 +465,47 @@ export async function recordItemDecision(
     });
 
     return tx.itemDecision.create({
-      data: {
-        projectId: params.projectId,
-        requirementStableKey: params.requirementStableKey,
-        decision: params.decision,
-        reason: params.reason?.trim() || null,
-        acknowledgedBlocking: Boolean(params.acknowledgedBlocking),
-        resolutionStatus:
-          params.decision === "accept"
-            ? (params.resolutionStatus ?? "open")
-            : null,
-        resolutionNote: params.resolutionNote?.trim() || null,
-        status: "active",
-        createdAt: now,
-      },
+      data: buildDecisionData(params.projectId, params, now),
     });
+  });
+}
+
+/**
+ * Record several item decisions in one atomic transaction. Used by the
+ * "Accept all non-blocking" action so the UI makes a single request.
+ */
+export async function recordItemDecisions(
+  db: PrismaClient,
+  params: {
+    projectId: string;
+    decisions: ItemDecisionInput[];
+    clock?: Clock;
+  }
+) {
+  const clock = params.clock ?? systemClock;
+  const now = clock.now();
+
+  if (params.decisions.length === 0) return [];
+
+  return db.$transaction(async (tx) => {
+    const created = [];
+    for (const input of params.decisions) {
+      await validateDecisionInput(tx, params.projectId, input);
+      await tx.itemDecision.updateMany({
+        where: {
+          projectId: params.projectId,
+          requirementStableKey: input.requirementStableKey,
+          status: "active",
+        },
+        data: { status: "superseded", supersededAt: now },
+      });
+      created.push(
+        await tx.itemDecision.create({
+          data: buildDecisionData(params.projectId, input, now),
+        })
+      );
+    }
+    return created;
   });
 }
 
@@ -414,28 +515,49 @@ export async function confirmBriefReady(
     projectId: string;
     confirmedByUserId: string;
     clock?: Clock;
+    /** Auto-accept unresolved items that are not blocking when no decision exists. */
+    autoAcceptNonBlocking?: boolean;
   }
 ) {
   const clock = params.clock ?? systemClock;
   const now = clock.now();
 
-  const [unresolvedReqs, activeDecisions] = await Promise.all([
-    db.requirement.findMany({
-      where: {
+  const unresolvedReqs = await db.requirement.findMany({
+    where: {
+      projectId: params.projectId,
+      isDeleted: false,
+      noLongerDetected: false,
+      status: { in: ["UNCLEAR", "MISSING"] },
+      OR: [
+        { analysisId: null },
+        { analysis: { status: { in: ["ACTIVE", "PENDING_REVIEW"] } } },
+      ],
+    },
+  });
+  let activeDecisions = await db.itemDecision.findMany({
+    where: { projectId: params.projectId, status: "active" },
+  });
+
+  if (params.autoAcceptNonBlocking) {
+    const decidedKeys = new Set(
+      activeDecisions.map((d) => d.requirementStableKey)
+    );
+    const autoAcceptable = unresolvedReqs.filter(
+      (r) => !r.isBlocking && !decidedKeys.has(r.stableKey)
+    );
+    if (autoAcceptable.length > 0) {
+      const created = await recordItemDecisions(db, {
         projectId: params.projectId,
-        isDeleted: false,
-        noLongerDetected: false,
-        status: { in: ["UNCLEAR", "MISSING"] },
-        OR: [
-          { analysisId: null },
-          { analysis: { status: { in: ["ACTIVE", "PENDING_REVIEW"] } } },
-        ],
-      },
-    }),
-    db.itemDecision.findMany({
-      where: { projectId: params.projectId, status: "active" },
-    }),
-  ]);
+        decisions: autoAcceptable.map((r) => ({
+          requirementStableKey: r.stableKey,
+          decision: "accept" as const,
+          reason: "Auto-accepted (non-blocking) at confirmation.",
+        })),
+        clock,
+      });
+      activeDecisions = [...activeDecisions, ...created];
+    }
+  }
 
   const decisionMap = new Map(
     activeDecisions.map((d) => [d.requirementStableKey, d])

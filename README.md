@@ -59,6 +59,15 @@ node scripts/eval-real-model.mjs
   - Transactional `lockVersion` fencing (`OPEN` → `LOCKED_ANALYSIS` → `HELD_FOR_REVIEW`), `AnalysisAnswer` snapshot join table, contradiction detection, and immutable `EvidenceWithdrawal`.
 - **Brief Editor, Decisions & PDF (`src/lib/brief.ts`, `src/lib/pdf.ts`)**:
   - 19-section editable brief with debounced autosave, optimistic concurrency conflict resolution, `contentHash`-deduplicated `BriefVersion`, `accept`/`defer`/`exclude` item decisions, append-only `BriefConfirmation`, and Unicode PDF export.
+  - Brief sections are generated from extracted requirement categories (features, deadlines, client/freelancer responsibilities, constraints), and a clean draft is refreshed automatically when an analysis is accepted.
+
+### Automation & Backend Logic
+- **Auto-analysis on creation**: `POST /api/projects` with `autoAnalyze: true` runs the initial analysis immediately, so a new project arrives with requirements and questions.
+- **Safe auto-accept**: analyses with no contradictions, no AI downgrades, and no failed provenance checks are accepted automatically. Flagged analyses stay in `PENDING_REVIEW` for a human.
+- **Auto re-analysis after client answers**: when a client submits answers through a link, a locked re-analysis runs after the response is sent, then auto-accepts when safe. No "Re-run analysis" click required.
+- **One-call summary approval + link**: `POST /api/projects/[id]/summary` accepts `generateLink: true`, returning the one-time client URL in the same response.
+- **Bulk decisions**: `POST /api/projects/[id]/decisions` accepts `{ decisions: [...] }` and applies them atomically; "Accept All Non-Blocking" uses a single request.
+- **Confirmation defaults**: `POST /api/projects/[id]/confirm` auto-accepts unresolved non-blocking items (with an audit reason). Blocking items still require explicit acknowledgement.
 
 ---
 
@@ -69,7 +78,7 @@ node scripts/eval-real-model.mjs
 | `/api/auth/google`, `/api/auth/google/callback` | `GET` | Google OAuth2 sign-in |
 | `/api/auth/password-reset`, `confirm` | `POST` | Password reset flow |
 | `/api/freelancers` | `GET` | List registered freelancers for client intake |
-| `/api/projects` | `GET`/`POST` | List owned/client projects or create new project |
+| `/api/projects` | `GET`/`POST` | List owned/client projects or create new project (`autoAnalyze` optional) |
 | `/api/projects/[id]` | `GET` | Project details (ownership-checked; client view strips internal data) |
 | `/api/projects/[id]/analyze` | `POST`/`PATCH`/`DELETE` | Run AI analysis / re-analysis, accept/reject, cancel hold |
 | `/api/projects/[id]/requirements/[reqId]` | `GET`/`PATCH`/`DELETE` | Soft-edit or soft-delete requirement |
@@ -77,12 +86,12 @@ node scripts/eval-real-model.mjs
 | `/api/projects/[id]/rating` | `POST` | Submit technical comfort rating |
 | `/api/projects/[id]/questions` | `GET`/`POST` | Filtered round questions & custom questions |
 | `/api/projects/[id]/answers` | `POST` | Submit answers (`text`, `not_sure`, `you_decide`, `skip`) |
-| `/api/projects/[id]/summary` | `POST` | Save draft or approve neutral public summary |
+| `/api/projects/[id]/summary` | `POST` | Save/approve neutral public summary (optionally generate client link) |
 | `/api/projects/[id]/links` | `GET`/`POST`/`DELETE` | List, generate/reopen, or revoke client links |
 | `/api/projects/[id]/brief` | `GET`/`PATCH`/`POST` | Get, autosave (optimistic concurrency), or version brief |
 | `/api/projects/[id]/brief/pdf` | `GET` | Download Unicode PDF for a saved brief version |
 | `/api/projects/[id]/deliverables` | `GET`/`POST`/`PATCH` | Manage deliverables checklist |
-| `/api/projects/[id]/decisions` | `GET`/`POST` | Record `accept`/`defer`/`exclude` decisions |
+| `/api/projects/[id]/decisions` | `GET`/`POST` | Record `accept`/`defer`/`exclude` decisions (single or bulk) |
 | `/api/projects/[id]/confirm` | `POST` | Confirm scope (`Brief Ready`) & close active client link |
 | `/api/notifications` | `GET`/`PATCH` | List & mark in-app notifications read |
 | `/c/[token]` | `GET` | Exchange raw link token for `httpOnly` session cookie |

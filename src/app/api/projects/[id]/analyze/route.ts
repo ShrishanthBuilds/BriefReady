@@ -8,6 +8,7 @@ import { executeInitialAnalysis } from "@/lib/ai/analyze";
 import { AIAnalysisError } from "@/lib/ai/provider";
 import { LinkLockedError } from "@/lib/locks";
 import {
+  autoAcceptAnalysisIfSafe,
   cancelHoldOrRunningAnalysis,
   reviewPendingAnalysis,
   runLockedReanalysis,
@@ -44,7 +45,17 @@ export async function POST(
             lockOwnerId: `user-${auth.user.id}-${crypto.randomUUID()}`,
           });
 
-    return NextResponse.json({ analysis }, { status: 201 });
+    // Safe analyses (verified evidence, no contradictions) skip the manual review gate
+    const autoAccepted = await autoAcceptAnalysisIfSafe(prisma, {
+      projectId: project.id,
+      analysisId: analysis.id,
+    });
+
+    const finalAnalysis = autoAccepted
+      ? await prisma.analysis.findUniqueOrThrow({ where: { id: analysis.id } })
+      : analysis;
+
+    return NextResponse.json({ analysis: finalAnalysis, autoAccepted }, { status: 201 });
   } catch (err) {
     if (err instanceof LinkLockedError) {
       return NextResponse.json({ error: err.message }, { status: 409 });

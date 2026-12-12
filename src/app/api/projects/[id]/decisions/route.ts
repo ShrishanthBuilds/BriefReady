@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getRequestAuth } from "@/lib/auth";
-import { BriefConfirmationError, recordItemDecision } from "@/lib/brief";
+import { BriefConfirmationError, recordItemDecision, recordItemDecisions } from "@/lib/brief";
 import { prisma } from "@/lib/db";
 import { getOwnedProject } from "@/lib/ownership";
 
@@ -36,6 +36,10 @@ const decisionSchema = z.object({
   resolutionNote: z.string().max(1000).nullable().optional(),
 });
 
+const bulkDecisionSchema = z.object({
+  decisions: z.array(decisionSchema).min(1).max(100),
+});
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -52,6 +56,29 @@ export async function POST(
   }
 
   const body = await request.json().catch(() => null);
+
+  const bulk = bulkDecisionSchema.safeParse(body);
+  if (bulk.success) {
+    try {
+      const decisions = await recordItemDecisions(prisma, {
+        projectId: project.id,
+        decisions: bulk.data.decisions,
+      });
+      return NextResponse.json({ decisions, count: decisions.length }, { status: 201 });
+    } catch (err) {
+      if (err instanceof BriefConfirmationError) {
+        return NextResponse.json(
+          { error: err.message },
+          { status: err.statusCode }
+        );
+      }
+      return NextResponse.json(
+        { error: "Failed to save decisions." },
+        { status: 500 }
+      );
+    }
+  }
+
   const parsed = decisionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid decision." }, { status: 400 });

@@ -15,6 +15,7 @@ import {
   commitAnalysisWithLock,
 } from "./locks";
 import { notifyAdminsOfFailure } from "./notifications";
+import { generateBriefSections } from "./brief";
 
 export interface ContradictionItem {
   stableKey: string;
@@ -261,6 +262,7 @@ export async function runLockedReanalysis(
       clock,
       async (tx) => {
         const detectedKeys = new Set<string>();
+        let demotedCount = 0;
 
         for (const item of allItems) {
           detectedKeys.add(item.stableKey);
@@ -286,6 +288,7 @@ export async function runLockedReanalysis(
             })
           ) {
             finalStatus = "UNCLEAR";
+            demotedCount += 1;
           }
 
           const reqRow = await tx.requirement.create({
@@ -405,6 +408,15 @@ export async function runLockedReanalysis(
             summaryJson: {
               ...(out.metadata as Record<string, unknown>),
               contradictions,
+              reviewFlags: {
+                requiresReview:
+                  aiResult.downgradedCount > 0 ||
+                  demotedCount > 0 ||
+                  contradictions.length > 0,
+                downgradedByAI: aiResult.downgradedCount,
+                invalidStatusProvenance: demotedCount,
+                contradictions: contradictions.length,
+              },
             } as unknown as Prisma.InputJsonValue,
           },
         });
@@ -500,7 +512,7 @@ export async function reviewPendingAnalysis(
     });
   }
 
-  return db.$transaction(async (tx) => {
+  const accepted = await db.$transaction(async (tx) => {
     await tx.analysis.updateMany({
       where: { projectId: params.projectId, status: "ACTIVE" },
       data: { status: "SUPERSEDED" },
@@ -568,6 +580,73 @@ export async function reviewPendingAnalysis(
 
     return accepted;
   });
+
+  // Keep a clean, never-manually-edited draft in sync with the accepted analysis
+  await refreshCleanBriefDraft(db, params.projectId);
+
+  return accepted;
+}
+
+/**
+ * Refresh a project's draft brief from the latest requirements when the draft
+ * has no manual edits (isDirty) and no formal version has been cut yet.
+ * This removes the need to click "Regenerate" after every analysis.
+ */
+async function refreshCleanBriefDraft(
+  db: PrismaClient,
+  projectId: string
+): Promise<void> {
+  try {
+    const brief = await db.brief.findUnique({
+      where: { projectId },
+      include: { versions: { select: { id: true }, take: 1 } },
+    });
+    if (!brief || brief.isDirty || brief.versions.length > 0) return;
+
+    const sections = await generateBriefSections(db, projectId);
+    await db.brief.update({
+      where: { id: brief.id },
+      data: {
+        draftSectionsJson: sections as unknown as Prisma.InputJsonValue,
+        isDirty: false,
+      },
+    });
+  } catch {
+    // Draft refresh is best-effort and must never block analysis acceptance.
+  }
+}
+
+/**
+ * Accept a freshly created analysis automatically when the reviewer flags say
+ * nothing needs human attention (no contradictions, no downgraded evidence).
+ * Returns true when the analysis was auto-accepted.
+ */
+export async function autoAcceptAnalysisIfSafe(
+  db: PrismaClient,
+  params: {
+    projectId: string;
+    analysisId: string;
+    clock?: Clock;
+  }
+): Promise<boolean> {
+  const analysis = await db.analysis.findFirst({
+    where: { id: params.analysisId, projectId: params.projectId },
+    select: { status: true, summaryJson: true },
+  });
+  if (!analysis || analysis.status !== "PENDING_REVIEW") return false;
+
+  const flags = (
+    analysis.summaryJson as Record<string, unknown> | null
+  )?.reviewFlags as { requiresReview?: boolean } | undefined;
+  if (flags?.requiresReview) return false;
+
+  await reviewPendingAnalysis(db, {
+    projectId: params.projectId,
+    analysisId: params.analysisId,
+    action: "accept",
+    clock: params.clock,
+  });
+  return true;
 }
 
 export async function withdrawClientAnswer(

@@ -23,6 +23,11 @@ export interface AIProviderResult {
   provider: string;
   model: string;
   retryCount: number;
+  /**
+   * Number of requirements the validator downgraded (e.g. an unverifiable
+   * CONFIRMED quote). Non-zero means a human should review before the client sees it.
+   */
+  downgradedCount: number;
 }
 
 const SYSTEM_PROMPT = `You are BriefReady's requirements extraction engine.
@@ -152,6 +157,7 @@ export async function runAIAnalysis(params: {
       provider: "demo",
       model: "deterministic-demo-v1",
       retryCount: 0,
+      downgradedCount: 0,
     };
   }
 
@@ -234,6 +240,7 @@ export async function runAIAnalysis(params: {
           provider: candidate.provider,
           model: candidate.model,
           retryCount: totalAttempts - 1,
+          downgradedCount: countDowngrades(zodResult.data, validated),
         };
       } catch (err) {
         if (err instanceof AIAnalysisError) {
@@ -276,6 +283,36 @@ export async function runAIAnalysis(params: {
     lastError ??
     new AIAnalysisError("provider_error", maxRetries, "AI analysis failed.")
   );
+}
+
+const REQUIREMENT_LIST_KEYS = [
+  "confirmedRequirements",
+  "unclearRequirements",
+  "missingRequirements",
+  "features",
+  "constraints",
+  "deadlines",
+  "clientResponsibilities",
+  "freelancerResponsibilities",
+] as const;
+
+/**
+ * Compares an AI output with its validated version and reports how many
+ * requirement items had their status changed (i.e. were downgraded).
+ */
+export function countDowngrades(
+  before: AIAnalysisOutput,
+  after: AIAnalysisOutput
+): number {
+  let count = 0;
+  for (const key of REQUIREMENT_LIST_KEYS) {
+    const beforeItems = before[key];
+    const afterItems = after[key];
+    beforeItems.forEach((item, index) => {
+      if (afterItems[index]?.status !== item.status) count += 1;
+    });
+  }
+  return count;
 }
 
 export function validateAndDowngradeAnalysis(

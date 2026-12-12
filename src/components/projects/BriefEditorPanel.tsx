@@ -223,6 +223,33 @@ export function BriefEditorPanel({
     router.refresh();
   };
 
+  const handleAcceptAllNonBlocking = async () => {
+    if (pendingNonBlocking.length === 0) return;
+    setError(null);
+    const res = await fetch(`/api/projects/${projectId}/decisions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        decisions: pendingNonBlocking.map((req) => ({
+          requirementStableKey: req.stableKey,
+          decision: "accept",
+          reason: null,
+          acknowledgedBlocking: false,
+        })),
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error || "Some decisions could not be saved.");
+    } else {
+      setInfo(
+        `Accepted ${pendingNonBlocking.length} non-blocking item${pendingNonBlocking.length === 1 ? "" : "s"}.`
+      );
+    }
+    await loadAll();
+    router.refresh();
+  };
+
   const handleAddDeliverable = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDelivName.trim() || !newDelivDesc.trim()) return;
@@ -292,6 +319,11 @@ export function BriefEditorPanel({
       .filter((d) => d.status === "active")
       .map((d) => [d.requirementStableKey, d])
   );
+
+  const pendingNonBlocking = unresolvedRequirements.filter(
+    (req) => !req.isBlocking && !activeDecisionByKey.has(req.stableKey)
+  );
+
   const activeConfirmation = confirmations.find((c) => c.status === "active");
 
   return (
@@ -441,10 +473,19 @@ export function BriefEditorPanel({
 
       {/* Unresolved Item Decisions */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>
             Unresolved Items Requiring Decisions ({unresolvedRequirements.length})
           </CardTitle>
+          {pendingNonBlocking.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleAcceptAllNonBlocking}
+            >
+              Accept All Non-Blocking ({pendingNonBlocking.length})
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           {unresolvedRequirements.length === 0 ? (

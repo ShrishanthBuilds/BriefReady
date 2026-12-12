@@ -113,6 +113,7 @@ export async function executeInitialAnalysis(
     ];
 
     const updatedAnalysis = await db.$transaction(async (tx) => {
+      let demotedCount = 0;
       for (const item of allItems) {
         const match = verifyQuoteInSources(item.quote, sources);
         let finalStatus = item.status;
@@ -125,6 +126,7 @@ export async function executeInitialAnalysis(
           })
         ) {
           finalStatus = "UNCLEAR";
+          demotedCount += 1;
         }
 
         const reqRow = await tx.requirement.create({
@@ -226,7 +228,15 @@ export async function executeInitialAnalysis(
           provider: aiResult.provider,
           model: aiResult.model,
           retryCount: aiResult.retryCount,
-          summaryJson: out.metadata as unknown as Prisma.InputJsonValue,
+          summaryJson: {
+            ...(out.metadata as Record<string, unknown>),
+            reviewFlags: {
+              requiresReview: aiResult.downgradedCount > 0 || demotedCount > 0,
+              downgradedByAI: aiResult.downgradedCount,
+              invalidStatusProvenance: demotedCount,
+              contradictions: 0,
+            },
+          } as unknown as Prisma.InputJsonValue,
           acceptedAt: params.autoActivateForClientIntake ? clock.now() : null,
         },
       });

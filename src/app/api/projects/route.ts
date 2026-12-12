@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { config } from "@/lib/config";
 import { systemClock } from "@/lib/clock";
 import { executeInitialAnalysis } from "@/lib/ai/analyze";
+import { autoAcceptAnalysisIfSafe } from "@/lib/reanalysis";
 
 const createProjectSchema = z.object({
   title: z.string().max(200).optional().nullable(),
@@ -13,6 +14,7 @@ const createProjectSchema = z.object({
   freelancerId: z.string().min(1).optional().nullable(),
   shareMobileConsent: z.boolean().optional(),
   clientMobileNumber: z.string().max(30).optional().nullable(),
+  autoAnalyze: z.boolean().optional().default(false),
 });
 
 export async function POST(request: Request) {
@@ -111,6 +113,28 @@ export async function POST(request: Request) {
 
       return NextResponse.json(
         { project, analysisError },
+        { status: 201 }
+      );
+    }
+
+    if (!isClient && parsed.data.autoAnalyze) {
+      let analysisError: string | null = null;
+      let autoAccepted = false;
+      try {
+        const analysis = await executeInitialAnalysis(prisma, {
+          projectId: project.id,
+          autoActivateForClientIntake: false,
+        });
+        autoAccepted = await autoAcceptAnalysisIfSafe(prisma, {
+          projectId: project.id,
+          analysisId: analysis.id,
+        });
+      } catch (err) {
+        analysisError =
+          err instanceof Error ? err.message : "Initial AI analysis failed.";
+      }
+      return NextResponse.json(
+        { project, analysisError, autoAccepted },
         { status: 201 }
       );
     }

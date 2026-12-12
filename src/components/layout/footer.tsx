@@ -35,12 +35,12 @@ export function Footer() {
             <h3 className="text-sm font-semibold text-stone-900">Product</h3>
             <ul className="mt-4 space-y-3">
               <li>
-                <Link href="#features" className="text-sm text-stone-600 hover:text-stone-900 transition-colors">
+                <Link href="/#features" className="text-sm text-stone-600 hover:text-stone-900 transition-colors">
                   Features
                 </Link>
               </li>
               <li>
-                <Link href="#how-it-works" className="text-sm text-stone-600 hover:text-stone-900 transition-colors">
+                <Link href="/#how-it-works" className="text-sm text-stone-600 hover:text-stone-900 transition-colors">
                   How it works
                 </Link>
               </li>
@@ -61,7 +61,7 @@ export function Footer() {
             <h3 className="text-sm font-semibold text-stone-900">Support</h3>
             <ul className="mt-4 space-y-3">
               <li>
-                <Link href="#faq" className="text-sm text-stone-600 hover:text-stone-900 transition-colors">
+                <Link href="/#faq" className="text-sm text-stone-600 hover:text-stone-900 transition-colors">
                   FAQ
                 </Link>
               </li>

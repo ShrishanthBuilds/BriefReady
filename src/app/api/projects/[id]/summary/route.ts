@@ -4,10 +4,13 @@ import { getRequestAuth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getOwnedProject } from "@/lib/ownership";
 import { systemClock } from "@/lib/clock";
+import { createClientLink } from "@/lib/client-links";
+import { config } from "@/lib/config";
 
 const summarySchema = z.object({
   summary: z.string().min(1).max(4000),
   approve: z.boolean().default(false),
+  generateLink: z.boolean().optional().default(false),
 });
 
 export async function POST(
@@ -57,6 +60,21 @@ export async function POST(
       publicSummaryApprovedAt: true,
     },
   });
+
+  // "Approve & generate link" in a single backend call
+  if (parsed.data.approve && parsed.data.generateLink) {
+    const { link, rawToken } = await createClientLink(prisma, project.id);
+    return NextResponse.json({
+      summary: updated,
+      link: {
+        id: link.id,
+        state: link.state,
+        expiresAt: link.expiresAt,
+        createdAt: link.createdAt,
+      },
+      clientUrl: rawToken ? `${config.appUrl}/c/${rawToken}` : null,
+    });
+  }
 
   return NextResponse.json({ summary: updated });
 }

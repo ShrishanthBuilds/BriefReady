@@ -23,6 +23,8 @@ export async function POST(
     const result = await confirmBriefReady(prisma, {
       projectId: project.id,
       confirmedByUserId: auth.user.id,
+      // Non-blocking unknowns should not force a manual decision for every item
+      autoAcceptNonBlocking: true,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

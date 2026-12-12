@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import crypto from "node:crypto";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyOriginHeader } from "@/lib/auth";
 import {
@@ -14,6 +15,10 @@ import {
   QuestionPolicyError,
   submitQuestionResponses,
 } from "@/lib/questions";
+import {
+  autoAcceptAnalysisIfSafe,
+  runLockedReanalysis,
+} from "@/lib/reanalysis";
 import {
   checkRateLimit,
   extractTrustedClientIp,
@@ -141,6 +146,29 @@ export async function POST(request: Request) {
       submissionId: parsed.data.submissionId,
       notificationMessage: `Client submitted answers via link for "${ctx.project.title || "Untitled project"}".`,
       resultJson: resultPayload,
+    });
+
+    // Automatically fold the new answers into a fresh analysis after the
+    // response is sent. Safe analyses are accepted without manual review.
+    const projectId = ctx.project.id;
+    after(async () => {
+      try {
+        const analysisCount = await prisma.analysis.count({
+          where: { projectId },
+        });
+        if (analysisCount === 0) return;
+
+        const analysis = await runLockedReanalysis(prisma, {
+          projectId,
+          lockOwnerId: `client-submit-${crypto.randomUUID()}`,
+        });
+        await autoAcceptAnalysisIfSafe(prisma, {
+          projectId,
+          analysisId: analysis.id,
+        });
+      } catch (err) {
+        console.error("Auto re-analysis after client submission failed:", err);
+      }
     });
 
     return applyPublicSecurityHeaders(NextResponse.json(resultPayload));

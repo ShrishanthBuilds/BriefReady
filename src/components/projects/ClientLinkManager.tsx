@@ -78,6 +78,35 @@ export function ClientLinkManager({
       return;
     }
     setFreshUrl(data.clientUrl);
+    await copyText(data.clientUrl, "client link");
+    await loadLinks();
+    router.refresh();
+  };
+
+  const handleApproveAndGenerateLink = async () => {
+    setError(null);
+    const res = await fetch(`/api/projects/${projectId}/summary`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        summary: summaryText,
+        approve: true,
+        generateLink: true,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error || "Could not approve summary.");
+      return;
+    }
+    setApprovedAt(data.summary.publicSummaryApprovedAt);
+    if (!data.clientUrl) {
+      setError("Summary approved, but the client link was not returned.");
+      router.refresh();
+      return;
+    }
+    setFreshUrl(data.clientUrl);
+    await copyText(data.clientUrl, "client link");
     await loadLinks();
     router.refresh();
   };
@@ -152,9 +181,18 @@ export function ClientLinkManager({
             >
               Save Draft
             </Button>
-            <Button size="sm" onClick={() => handleSaveSummary(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleSaveSummary(true)}
+            >
               Approve Summary
             </Button>
+            {!approvedAt && !activeLink && (
+              <Button size="sm" onClick={handleApproveAndGenerateLink}>
+                Approve &amp; Generate Link
+              </Button>
+            )}
           </div>
         </div>
 
