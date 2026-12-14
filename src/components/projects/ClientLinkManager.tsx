@@ -35,6 +35,8 @@ export function ClientLinkManager({
     `Hi! When you have a moment, could you please review and answer the quick clarifying questions for "${projectTitle || "your project"}"? Here is your link:`
   );
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const [clientEmail, setClientEmail] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadLinks = useCallback(async () => {
@@ -237,6 +239,45 @@ export function ClientLinkManager({
                   onClick={() => copyText(freshUrl, "client link")}
                 >
                   Copy Link
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  type="email"
+                  value={clientEmail}
+                  onChange={(e) => setClientEmail(e.target.value)}
+                  placeholder="client@example.com (optional)"
+                  className="h-8 flex-1 rounded border border-emerald-200 bg-white px-2 text-xs text-stone-900"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={sendingEmail || !clientEmail.trim()}
+                  onClick={async () => {
+                    setError(null);
+                    setSendingEmail(true);
+                    try {
+                      const res = await fetch(`/api/projects/${projectId}/links/email`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          toEmail: clientEmail.trim(),
+                          message: `Hi! Please review and answer a few quick questions for your project here:\n${freshUrl}`,
+                        }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok) {
+                        setError(data.error || "Could not send email.");
+                        return;
+                      }
+                      setCopiedMsg(`Emailed link to ${clientEmail.trim()}`);
+                      setClientEmail("");
+                    } finally {
+                      setSendingEmail(false);
+                    }
+                  }}
+                >
+                  {sendingEmail ? "Sending..." : "Send by Email"}
                 </Button>
               </div>
             </div>

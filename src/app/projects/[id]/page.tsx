@@ -138,6 +138,7 @@ export default async function ProjectDetailPage({
         })),
         requirements: project.requirements.map((r) => ({
           id: r.id,
+          analysisId: r.analysisId,
           stableKey: r.stableKey,
           description: r.description,
           category: r.category,
@@ -145,6 +146,7 @@ export default async function ProjectDetailPage({
           status: r.status,
           provenance: r.provenance,
           isBlocking: r.isBlocking,
+          noLongerDetected: r.noLongerDetected,
           evidences: r.evidences.map((ev) => ({
             id: ev.id,
             quote: ev.quote,

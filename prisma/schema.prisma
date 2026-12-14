@@ -513,6 +513,10 @@ model BriefConfirmation {
   confirmedAt       DateTime                @default(now())
   decisionsSnapshot Json
   status            BriefConfirmationStatus @default(active)
+  shareTokenHash    String?                 @unique
+  clientSignedOffAt DateTime?
+  clientSignOffName String?
+  clientSignOffNote String?
 
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   briefVersion BriefVersion @relation(fields: [briefVersionId], references: [id], onDelete: Cascade)

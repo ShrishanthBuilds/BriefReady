@@ -27,6 +27,8 @@ interface RequirementItem {
   status: "CONFIRMED" | "UNCLEAR" | "MISSING" | "FREELANCER_DECISION";
   provenance: string;
   isBlocking: boolean;
+  analysisId?: string | null;
+  noLongerDetected?: boolean;
   evidences: EvidenceItem[];
 }
 
@@ -260,47 +262,116 @@ export function ProjectWorkspace({ project }: ProjectWorkspaceProps) {
         </div>
       )}
 
-      {/* Pending Review Banner */}
-      {pendingAnalysis && (
-        <div className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-sm text-amber-900">
-            <p className="font-semibold">
-              Analysis v{pendingAnalysis.version} is pending your review
-            </p>
-            <p>
-              Questions from this analysis stay hidden from the client until you
-              accept it.
-            </p>
+      {/* Pending Review Banner + Side-by-Side Requirement Diff */}
+      {pendingAnalysis && (() => {
+        const pendingReqs = project.requirements.filter(
+          (r) => r.analysisId === pendingAnalysis.id
+        );
+        const activeReqs = activeAnalysis
+          ? project.requirements.filter((r) => r.analysisId === activeAnalysis.id)
+          : [];
+        const activeByKey = new Map(activeReqs.map((r) => [r.stableKey, r]));
+        const pendingKeys = new Set(pendingReqs.map((r) => r.stableKey));
+
+        const added = pendingReqs.filter((r) => !activeByKey.has(r.stableKey));
+        const changed = pendingReqs
+          .filter((r) => {
+            const prev = activeByKey.get(r.stableKey);
+            return prev && (prev.status !== r.status || prev.description !== r.description);
+          })
+          .map((r) => ({ prev: activeByKey.get(r.stableKey)!, next: r }));
+        const removed = activeReqs.filter((r) => !pendingKeys.has(r.stableKey));
+        const contradicted = pendingReqs.filter(
+          (r) => r.category.toLowerCase() === "contradiction"
+        );
+
+        return (
+          <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-sm text-amber-900">
+                <p className="font-semibold">
+                  Analysis v{pendingAnalysis.version} is pending your review
+                </p>
+                <p>
+                  Questions from this analysis stay hidden from the client until you
+                  accept it.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => handleReviewAnalysis(pendingAnalysis.id, "accept")}
+                >
+                  Accept Analysis
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleReviewAnalysis(pendingAnalysis.id, "reject")}
+                >
+                  Reject
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    await fetch(`/api/projects/${project.id}/analyze`, {
+                      method: "DELETE",
+                    });
+                    router.refresh();
+                  }}
+                >
+                  Cancel Hold
+                </Button>
+              </div>
+            </div>
+
+            {activeAnalysis && (added.length > 0 || changed.length > 0 || removed.length > 0 || contradicted.length > 0) && (
+              <div className="grid gap-3 rounded-md border border-amber-200 bg-white p-3 text-xs sm:grid-cols-2">
+                <div>
+                  <p className="font-semibold text-stone-900 mb-1">
+                    Previous (v{activeAnalysis.version})
+                  </p>
+                  {changed.map(({ prev }) => (
+                    <p key={`prev-${prev.id}`} className="text-stone-600 py-0.5">
+                      <span className="font-medium">[{prev.status}]</span> {prev.description}
+                    </p>
+                  ))}
+                  {removed.map((r) => (
+                    <p key={`rem-${r.id}`} className="text-red-700 py-0.5">
+                      <span className="font-medium">[No longer detected]</span> {r.description}
+                    </p>
+                  ))}
+                  {changed.length === 0 && removed.length === 0 && (
+                    <p className="text-stone-400">No removed or changed baseline items.</p>
+                  )}
+                </div>
+                <div>
+                  <p className="font-semibold text-stone-900 mb-1">
+                    Proposed (v{pendingAnalysis.version})
+                  </p>
+                  {changed.map(({ next }) => (
+                    <p key={`next-${next.id}`} className="text-emerald-800 py-0.5">
+                      <span className="font-medium">[{next.status}]</span> {next.description}
+                    </p>
+                  ))}
+                  {added.map((r) => (
+                    <p key={`add-${r.id}`} className="text-blue-800 py-0.5">
+                      <span className="font-medium">[+ New · {r.status}]</span> {r.description}
+                    </p>
+                  ))}
+                  {contradicted.map((r) => (
+                    <p key={`con-${r.id}`} className="text-amber-800 py-0.5">
+                      <span className="font-medium">[Contradiction]</span>{" "}
+                      {r.explanation}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              onClick={() => handleReviewAnalysis(pendingAnalysis.id, "accept")}
-            >
-              Accept Analysis
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => handleReviewAnalysis(pendingAnalysis.id, "reject")}
-            >
-              Reject
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={async () => {
-                await fetch(`/api/projects/${project.id}/analyze`, {
-                  method: "DELETE",
-                });
-                router.refresh();
-              }}
-            >
-              Cancel Hold
-            </Button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Next Recommended Step Banner */}
       {!pendingAnalysis && project.status !== "BRIEF_READY" && (

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import type { PrismaClient, User, UserRole, UserSession } from "@prisma/client";
 import { Clock, systemClock } from "./clock";
 import { config } from "./config";
+import { isEmailDeliveryConfigured, sendTransactionalEmail } from "./email";
 import {
   constantTimeEqual,
   generateToken,
@@ -223,11 +224,12 @@ export async function requestPasswordReset(
   email: string,
   clock: Clock = systemClock
 ): Promise<{ ok: boolean; message: string }> {
-  const hasSmtp = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER);
-  if (!hasSmtp && !config.isDevelopment) {
+  const hasEmail = isEmailDeliveryConfigured();
+  if (!hasEmail && !config.isDevelopment) {
     return {
       ok: false,
-      message: "Password reset is currently unavailable.",
+      message:
+        "Password reset email is not configured (set RESEND_API_KEY or EMAIL_WEBHOOK_URL).",
     };
   }
 
@@ -250,9 +252,18 @@ export async function requestPasswordReset(
     },
   });
 
-  const resetUrl = `${config.appUrl}/reset-password?token=${rawToken}`;
-  if (!hasSmtp && config.isDevelopment) {
-    console.info(`[DEV PASSWORD RESET] ${normalizedEmail}: ${resetUrl}`);
+  const resetUrl = `${config.appUrl}/reset-password/confirm?token=${rawToken}`;
+  const delivery = await sendTransactionalEmail({
+    to: normalizedEmail,
+    subject: "Reset your BriefReady password",
+    text: `Reset your BriefReady password using this link (expires in 1 hour):\n${resetUrl}`,
+    html: `<p>Reset your BriefReady password using this link (expires in 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`,
+  });
+  if (!delivery.sent && !config.isDevelopment) {
+    return {
+      ok: false,
+      message: delivery.error || "Could not send password reset email.",
+    };
   }
 
   return {

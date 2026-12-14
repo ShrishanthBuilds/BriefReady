@@ -59,6 +59,31 @@ export function detectContradictions(
       patternA: /\b(website\s+only|web\s+only|no\s+mobile\s+app)\b/i,
       patternB: /\b(ios\s+and\s+android|native\s+mobile\s+app|mobile\s+app\s+only)\b/i,
     },
+    {
+      stableKey: "timeline-deadline",
+      patternA: /\b(no\s+fixed\s+deadline|flexible\s+timeline|no\s+rush|whenever\s+ready)\b/i,
+      patternB: /\b(within\s+\d+\s+(?:days?|weeks?)|fixed\s+deadline|hard\s+deadline|must\s+launch\s+by)\b/i,
+    },
+    {
+      stableKey: "budget-conflict",
+      patternA: /\b(no\s+budget\s+set|not\s+sure\s+about\s+budget|no\s+defined\s+budget)\b/i,
+      patternB: /(?:\$|USD|EUR|GBP|INR)\s*\d[\d,]*/i,
+    },
+    {
+      stableKey: "cms-admin",
+      patternA: /\b(static\s+site|no\s+admin\s+panel|no\s+cms|hardcoded\s+content)\b/i,
+      patternB: /\b(admin\s+(?:panel|dashboard)|cms|content\s+management|edit\s+(?:pages|content)\s+ourselves)\b/i,
+    },
+    {
+      stableKey: "localization",
+      patternA: /\b(english\s+only|single\s+language)\b/i,
+      patternB: /\b(multi[-\s]?language|multilingual|bilingual|spanish|french|german|arabic)\b/i,
+    },
+    {
+      stableKey: "design-assets",
+      patternA: /\b(figma\s+(?:file|designs?)\s+ready|already\s+have\s+(?:designs?|branding))\b/i,
+      patternB: /\b(need\s+full\s+(?:branding|design)|no\s+designs?\s+yet|design\s+from\s+scratch)\b/i,
+    },
   ];
 
   for (const rule of rules) {

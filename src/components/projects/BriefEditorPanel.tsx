@@ -372,6 +372,56 @@ export function BriefEditorPanel({
               Download PDF
             </Button>
           </a>
+          <a
+            href={`/api/projects/${projectId}/brief/export?format=markdown`}
+            download
+          >
+            <Button variant="outline" size="sm" type="button">
+              Markdown
+            </Button>
+          </a>
+          <a
+            href={`/api/projects/${projectId}/brief/export?format=json`}
+            download
+          >
+            <Button variant="outline" size="sm" type="button">
+              JSON
+            </Button>
+          </a>
+          <a
+            href={`/api/projects/${projectId}/brief/export?format=checklist`}
+            download
+          >
+            <Button variant="outline" size="sm" type="button">
+              Task Checklist
+            </Button>
+          </a>
+          {confirmations.some((c) => c.status === "active") && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={async () => {
+                setError(null);
+                const res = await fetch(`/api/projects/${projectId}/brief/share`, {
+                  method: "POST",
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  setError(data.error || "Could not create share link.");
+                  return;
+                }
+                try {
+                  await navigator.clipboard.writeText(data.shareUrl);
+                  setInfo(`Sign-off link copied: ${data.shareUrl}`);
+                } catch {
+                  setInfo(`Sign-off link: ${data.shareUrl}`);
+                }
+              }}
+            >
+              Share Sign-Off Link
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
